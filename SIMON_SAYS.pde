@@ -20,7 +20,11 @@ int tiempo_fin_juego = 0;
 String linea_serial = "";
 boolean mostrando_reaccion = false;
 float tiempo_reaccion_seg = 0;      
-int tiempo_fin_reaccion = 0;         
+int tiempo_fin_reaccion = 0;  
+boolean mostrando_tutorial = false;
+int pagina_tutorial = 1;
+int tiempo_cambio_tutorial = 0;
+int duracion_pagina_tutorial = 5000;
   
 void settings (){
   size(ancho_pantalla,alto_pantalla);
@@ -33,12 +37,19 @@ void setup() {
   puertoSerial = new Serial(this, "COM3",9600);
 }
 
-void draw () {
-  int boton_posicion=0;
+void draw() {
+  int boton_posicion = 0;
   int boton_a_dibujar;
-  background(0,0,0);
+
+  background(0, 0, 0);
   leer_puerto_serial();
-  boton_posicion=donde_esta_el_mouse();
+
+  if (mostrando_tutorial && !juego_activo) {
+    como_jugar();
+    return;
+  }
+
+  boton_posicion = donde_esta_el_mouse();
   if (boton_serial != 0) {
     boton_a_dibujar = boton_serial;
   } else if (juego_activo) {
@@ -46,40 +57,38 @@ void draw () {
   } else {
     boton_a_dibujar = boton_posicion;
   }
+
   dibujar_botones(boton_a_dibujar);
+
   if (!juego_activo) {
-  textFont(fuentePersonalizada);
-  textAlign(CENTER,CENTER);
-  text("MEMORIA",primer_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
-  textFont(fuentePersonalizada);
-  textAlign(CENTER,CENTER);
-  text("REACCION",segunda_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
-   textFont(fuentePersonalizada);
-  textAlign(CENTER,CENTER);
-  text("TOP N.F",primer_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
-  textFont(fuentePersonalizada);
-  textAlign(CENTER,CENTER);
-  text("SALIR N.F",segunda_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
+    textFont(fuentePersonalizada);
+    textAlign(CENTER, CENTER);
+    text("MEMORIA", primer_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
+    text("REACCIÓN", segunda_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
+    text("TOP N.F", primer_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
+    text("COMO JUGAR", segunda_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
   } else {
-    dibujar_estado_juego(); // <<< NUEVO: en vez del menu, mostramos el estado del juego
+    dibujar_estado_juego();
   }
+
   if (mostrando_reaccion && !juego_activo) {
     dibujar_cartel_reaccion();
   }
-  if(!juego_activo && (mousePressed || puertoSerial.available()>0)){
-    switch(donde_esta_el_mouse()){
+
+  if (!juego_activo && (mousePressed || puertoSerial.available() > 0)) {
+    switch (donde_esta_el_mouse()) {
       case 1:
-      opcion_amarillo(boton_a_dibujar);
-      break;
+        opcion_amarillo(boton_a_dibujar);
+        break;
       case 2:
-      opcion_azul(boton_a_dibujar);
-      break;
+        opcion_azul(boton_a_dibujar);
+        break;
       case 3:
-      opcion_rojo(boton_a_dibujar);
-      break;
+        opcion_rojo(boton_a_dibujar);
+        break;
       case 4:
-      opcion_verde(boton_a_dibujar);
-      break;
+        opcion_verde(boton_a_dibujar);
+        break;
     }
     delay(200);
   }
@@ -150,7 +159,7 @@ void dibujar_estado_juego(){
 }
 void dibujar_cartel_reaccion(){
   // Mismo panel oscuro centrado que usa el cartel del Simon Dice
-  float panel_ancho = ancho_pantalla * 0.5;
+  float panel_ancho = ancho_pantalla * 0.70;
   float panel_alto = alto_pantalla * 0.22;
   float panel_x = (ancho_pantalla - panel_ancho) / 2;
   float panel_y = (alto_pantalla - panel_alto) / 2;
@@ -164,6 +173,40 @@ void dibujar_cartel_reaccion(){
   text(nf(tiempo_reaccion_seg, 1, 3) + " SEGUNDOS", ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
 }
 
+void como_jugar() {
+  background(0, 0, 0);
+  fill(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+
+  switch (pagina_tutorial) {
+    case 1:
+      text("MEMORIA", ancho_pantalla / 2, alto_pantalla / 8);
+      text("Este modo es el clasico SIMON SAYS\nen el deberas repetir la secuencia\nque se vera en los leds", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+    case 2:
+      text("REACCIÓN", ancho_pantalla / 2, alto_pantalla / 8);
+      text("Este modo es para medir en\nsegundos cuanto tardas en\nreaccionar a un led que se enciende.\nUno al azar se encendera\ny deberas presionar lo mas rapido\nque puedas su boton\ncorrespondiente", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+    case 3:
+      text("TOP", ancho_pantalla / 2, alto_pantalla / 8);
+      text("Aca podras ver los mejores\npuntajes obtenidos en cualquiera\nde los 2 modos.\nHace tu mejor intento para\ningresar a los top!!!", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+    case 4:
+      text("CREDITOS", ancho_pantalla / 2, alto_pantalla / 8);
+      text("HECHO POR:\nPEDRO RECABBAREN\nY\nJUAN IGNACIO PEÑA Y LILLO", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+  }
+
+  if (millis() - tiempo_cambio_tutorial >= duracion_pagina_tutorial) {
+    tiempo_cambio_tutorial = millis();
+    pagina_tutorial++;
+    if (pagina_tutorial > 4) {
+      mostrando_tutorial = false;
+      pagina_tutorial = 1;
+    }
+  }
+}
 int donde_esta_el_mouse(){
   int donde=0;
   if((mouseX>primer_posicionx && mouseX<primer_posicionx+ancho_boton && mouseY>primer_posiciony && mouseY<primer_posiciony+alto_boton) || boton_serial==1){
@@ -217,6 +260,9 @@ void opcion_verde(int boton_a_dibujar){
   println("CLICK EN VERDE");//ahora tengo que desarrollar esta funcion que va a hacer
   dibujar_botones(boton_a_dibujar);
   puertoSerial.write('v');
+  mostrando_tutorial = true;
+  pagina_tutorial = 1;
+  tiempo_cambio_tutorial = millis();
   delay(100);
 }
 int duracion_encendido(){
@@ -262,6 +308,20 @@ void leer_puerto_serial(){
       boton_serial=4;
       tiempo_encendido_serial = millis() + duracion_encendido();
       println("VERDE");//DESPUES BORRAR
+      if (!juego_activo) {
+        if (!mostrando_tutorial) {
+          mostrando_tutorial = true;
+          pagina_tutorial = 1;
+          tiempo_cambio_tutorial = millis();
+        }else{
+          pagina_tutorial++;
+          tiempo_cambio_tutorial = millis();
+          if (pagina_tutorial > 4) {
+            mostrando_tutorial = false;
+            pagina_tutorial = 1;
+          }
+        }
+      }
     }
     if(comando == 'J'){  
       juego_activo = true;
