@@ -25,7 +25,24 @@ boolean mostrando_tutorial = false;
 int pagina_tutorial = 1;
 int tiempo_cambio_tutorial = 0;
 int duracion_pagina_tutorial = 5000;
-  
+boolean pidiendo_nombre = false;   // true mientras se muestra la pantalla de nombre
+int juego_pendiente = 0;           // 1 = memoria, 2 = reaccion (el juego que se va a iniciar)
+String nombre_ingresado = "";      // lo que se va escribiendo
+String nombre_jugador = "";        // nombre confirmado de la partida en curso
+int modo_actual = 0;               // 0 = ninguno, 1 = memoria, 2 = reaccion (partida con nombre)
+boolean mostrando_top = false;
+boolean ignorar_release = false;   // evita cerrar el TOP con el mismo click que lo abrio
+int MAX_TOP = 10;                  // cantidad de jugadas que se guardan por juego
+ArrayList<Jugada> top_memoria = new ArrayList<Jugada>();
+ArrayList<Jugada> top_reaccion = new ArrayList<Jugada>();
+class Jugada {
+  String nombre;
+  float valor;
+  Jugada(String n, float v) {
+    nombre = n;
+    valor = v;
+  }
+}
 void settings (){
   size(ancho_pantalla,alto_pantalla);
   }
@@ -43,6 +60,17 @@ void draw() {
 
   background(0, 0, 0);
   leer_puerto_serial();
+// NUEVO: pantalla para ingresar el nombre
+  if (pidiendo_nombre) {
+    pantalla_nombre();
+    return;
+  }
+
+  // NUEVO: pantalla del TOP
+  if (mostrando_top && !juego_activo) {
+    pantalla_top();
+    return;
+  }
 
   if (mostrando_tutorial && !juego_activo) {
     como_jugar();
@@ -75,7 +103,7 @@ void draw() {
     dibujar_cartel_reaccion();
   }
 
-  if (!juego_activo && (mousePressed || puertoSerial.available() > 0)) {
+  if (!juego_activo && (mousePressed)) {
     switch (donde_esta_el_mouse()) {
       case 1:
         opcion_amarillo(boton_a_dibujar);
@@ -232,9 +260,9 @@ void opcion_amarillo(int boton_a_dibujar){
     && mouseY > primer_posiciony && mouseY < primer_posiciony + alto_boton;
   if (click_en_memoria) {
     println("INICIANDO SIMON DICE CON EL MOUSE");//DESPUES BORRAR
-    puertoSerial.write('s');
+    pedir_nombre(1);
   } else {
-    puertoSerial.write('a'); // comportamiento que ya tenias
+    //puertoSerial.write('a'); // comportamiento que ya tenias
   }
   delay(100);
 }
@@ -244,9 +272,9 @@ void opcion_azul(int boton_a_dibujar){
     && mouseY > primer_posiciony && mouseY < primer_posiciony + alto_boton;
   if (click_en_memoria) {
     println("INICIANDO REACCION CON EL MOUSE");//DESPUES BORRAR
-    puertoSerial.write('p');
+    pedir_nombre(2);
   } else {
-    puertoSerial.write('z');
+    //puertoSerial.write('z');
   }
   delay(100);
 }
@@ -254,6 +282,7 @@ void opcion_rojo(int boton_a_dibujar){
   println("CLICK EN ROJO");//ahora tengo que desarrollar esta funcion que va a hacer
   dibujar_botones(boton_a_dibujar);
   puertoSerial.write('r');
+  abrir_top();   // NUEVO
   delay(100);
 }
 void opcion_verde(int boton_a_dibujar){
@@ -283,9 +312,15 @@ void procesar_linea_reaccion(){
   mostrando_reaccion = true;
   tiempo_fin_reaccion = millis() + 4000;
   println("TIEMPO DE REACCION: " + valor + " s");//DESPUES BORRAR
+   if (modo_actual == 2 && nombre_jugador.length() > 0) {
+    guardar_jugada("top_reaccion.txt", nombre_jugador, valor, true);
+    nombre_jugador = "";
+    modo_actual = 0;
+  }
 }
 
 void leer_puerto_serial(){
+  if (puertoSerial == null) return;//BORRAAAAAR
   char comando='x';
   while(puertoSerial.available()>0){
     comando = (char) puertoSerial.read();
@@ -303,12 +338,24 @@ void leer_puerto_serial(){
       boton_serial=3;
       tiempo_encendido_serial = millis() + duracion_encendido();
       println("ROJO");//DESPUES BORRAR
+      // NUEVO: el boton rojo fisico abre / cierra el TOP
+      if (!juego_activo && !pidiendo_nombre) {
+        if (mostrando_top) {
+          if (millis() - tiempo_abrir_top_guardado() > 600) {
+            mostrando_top = false;
+          }
+        } else {
+          abrir_top();
+        }
+      }
     }
     if(comando == 'V'){
       boton_serial=4;
       tiempo_encendido_serial = millis() + duracion_encendido();
       println("VERDE");//DESPUES BORRAR
-      if (!juego_activo) {
+        if (mostrando_top) {
+        mostrando_top = false;   // con el TOP abierto, el verde solo lo cierra
+      } else if (!juego_activo && !pidiendo_nombre) {
         if (!mostrando_tutorial) {
           mostrando_tutorial = true;
           pagina_tutorial = 1;
@@ -322,6 +369,13 @@ void leer_puerto_serial(){
           }
         }
       }
+    }
+    // NUEVO: el Arduino avisa que se pulso el boton fisico de un juego -> pedir nombre
+    if(comando == 'K' && !juego_activo && !pidiendo_nombre){
+      pedir_nombre(1);   // memoria
+    }
+    if(comando == 'L' && !juego_activo && !pidiendo_nombre){
+      pedir_nombre(2);   // reaccion
     }
     if(comando == 'J'){  
       juego_activo = true;
@@ -341,6 +395,15 @@ void leer_puerto_serial(){
       estado_juego = 3;
       tiempo_fin_juego = millis() + 3000; 
       println("GAME OVER");
+       // NUEVO: guardar la jugada en el top de memoria (mayor nivel = mejor)
+      if (modo_actual == 1 && nombre_jugador.length() > 0) {
+        int puntaje = nivel_juego - 1;   // rondas completadas
+        if (puntaje > 0) {
+          guardar_jugada("top_memoria.txt", nombre_jugador, puntaje, false);
+        }
+        nombre_jugador = "";
+        modo_actual = 0;
+      }
     }
     if((comando >= '0' && comando <= '9') || comando == '.'){
       linea_serial += comando;
@@ -359,5 +422,227 @@ void leer_puerto_serial(){
   }
   if (mostrando_reaccion && millis() > tiempo_fin_reaccion) {
     mostrando_reaccion = false;
+  }
+}
+  // =====================================================================
+//  NUEVO: PEDIR NOMBRE
+// =====================================================================
+
+int tiempo_abrir_top = 0;
+int tiempo_abrir_top_guardado() {
+  return tiempo_abrir_top;
+}
+
+void pedir_nombre(int juego) {
+  pidiendo_nombre = true;
+  mostrando_top = false;
+  mostrando_tutorial = false;
+  juego_pendiente = juego;
+  nombre_ingresado = "";
+}
+
+void confirmar_nombre() {
+  nombre_jugador = nombre_ingresado.trim();
+  modo_actual = juego_pendiente;
+  pidiendo_nombre = false;
+  if (juego_pendiente == 1) {
+    puertoSerial.write('s');   // el Arduino arranca Memoria
+  } else if (juego_pendiente == 2) {
+    puertoSerial.write('p');   // el Arduino arranca Reacción
+  }
+}
+void pantalla_nombre() {
+  background(0, 0, 0);
+  fill(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+  text("INGRESA TU NOMBRE", ancho_pantalla / 2, alto_pantalla * 0.2);
+  if (juego_pendiente == 1) {
+    text("MODO MEMORIA", ancho_pantalla / 2, alto_pantalla * 0.3);
+  } else {
+    text("MODO REACCIÓN", ancho_pantalla / 2, alto_pantalla * 0.3);
+  }
+  // Caja de texto con cursor parpadeante
+  float caja_ancho = ancho_pantalla * 0.5;
+  float caja_alto = alto_pantalla * 0.14;
+  float caja_x = (ancho_pantalla - caja_ancho) / 2;
+  float caja_y = alto_pantalla * 0.45;
+  noFill();
+  stroke(255, 255, 255);
+  rect(caja_x, caja_y, caja_ancho, caja_alto, 10);
+
+  String cursor = ((millis() / 500) % 2 == 0) ? "_" : "";
+  fill(255, 255, 255);
+  text(nombre_ingresado + cursor, ancho_pantalla / 2, caja_y + caja_alto / 2);
+
+  text("ENTER: JUGAR     ESC: VOLVER", ancho_pantalla / 2, alto_pantalla * 0.8);
+}
+
+void keyPressed() {
+  if (pidiendo_nombre) {
+    if (key == ESC) {
+      key = 0;                       // evita que ESC cierre el programa
+      pidiendo_nombre = false;
+    } else if (key == ENTER || key == RETURN) {
+      if (nombre_ingresado.trim().length() > 0) {
+        confirmar_nombre();
+      }
+    } else if (key == BACKSPACE) {
+      if (nombre_ingresado.length() > 0) {
+        nombre_ingresado = nombre_ingresado.substring(0, nombre_ingresado.length() - 1);
+      }
+    } else if (key != CODED && (Character.isLetterOrDigit(key) || key == ' ')) {
+      if (nombre_ingresado.length() < 10) {
+        nombre_ingresado += Character.toUpperCase(key);
+      }
+    }
+  } else if (mostrando_top) {
+    if (key == ESC) {
+      key = 0;
+    }
+    mostrando_top = false;
+  }
+}
+
+void mouseReleased() {
+  if (mostrando_top) {
+    if (ignorar_release) {
+      ignorar_release = false;   // es el release del click que abrio el TOP
+    } else {
+      mostrando_top = false;
+    }
+  }
+}
+
+
+// =====================================================================
+//  NUEVO: TOP (guardado en archivos dentro de la carpeta "data")
+//  Formato de cada linea:  NOMBRE;valor
+//  top_memoria.txt  -> valor = nivel alcanzado (mayor es mejor)
+//  top_reaccion.txt -> valor = segundos         (menor es mejor)
+// =====================================================================
+
+ArrayList<Jugada> cargar_top(String archivo) {
+  ArrayList<Jugada> lista = new ArrayList<Jugada>();
+  String ruta = dataPath(archivo);
+  if (!new File(ruta).exists()) {
+    return lista;
+  }
+  String[] lineas = loadStrings(ruta);
+  if (lineas == null) {
+    return lista;
+  }
+  for (int i = 0; i < lineas.length; i++) {
+    String[] partes = split(lineas[i], ';');
+    if (partes.length == 2) {
+      float valor = float(partes[1]);
+      if (!Float.isNaN(valor)) {
+        lista.add(new Jugada(partes[0], valor));
+      }
+    }
+  }
+  return lista;
+}
+
+void ordenar_top(ArrayList<Jugada> lista, boolean menor_es_mejor) {
+  // Ordenamiento burbuja (estable): ante empate queda primero la jugada mas vieja
+  for (int i = 0; i < lista.size() - 1; i++) {
+    for (int j = 0; j < lista.size() - 1 - i; j++) {
+      Jugada a = lista.get(j);
+      Jugada b = lista.get(j + 1);
+      boolean intercambiar;
+      if (menor_es_mejor) {
+        intercambiar = a.valor > b.valor;
+      } else {
+        intercambiar = a.valor < b.valor;
+      }
+      if (intercambiar) {
+        lista.set(j, b);
+        lista.set(j + 1, a);
+      }
+    }
+  }
+}
+
+void guardar_jugada(String archivo, String nombre, float valor, boolean menor_es_mejor) {
+  ArrayList<Jugada> lista = cargar_top(archivo);
+  lista.add(new Jugada(nombre, valor));   // la misma persona puede repetirse
+  ordenar_top(lista, menor_es_mejor);
+
+  while (lista.size() > MAX_TOP) {
+    lista.remove(lista.size() - 1);
+  }
+
+  String[] lineas = new String[lista.size()];
+  for (int i = 0; i < lista.size(); i++) {
+    Jugada j = lista.get(i);
+    if (menor_es_mejor) {
+      lineas[i] = j.nombre + ";" + str(j.valor);
+    } else {
+      lineas[i] = j.nombre + ";" + str(int(j.valor));
+    }
+  }
+  saveStrings(dataPath(archivo), lineas);
+  println("JUGADA GUARDADA EN " + archivo + ": " + nombre + " -> " + valor);//DESPUES BORRAR
+}
+
+void abrir_top() {
+  top_memoria = cargar_top("top_memoria.txt");
+  ordenar_top(top_memoria, false);
+  top_reaccion = cargar_top("top_reaccion.txt");
+  ordenar_top(top_reaccion, true);
+  mostrando_top = true;
+  tiempo_abrir_top = millis();
+  ignorar_release = mousePressed;   // si se abrio con el mouse, ignorar su release
+}
+
+void pantalla_top() {
+  background(0, 0, 0);
+  fill(255, 255, 255);
+  stroke(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+
+  text("TOP N.F", ancho_pantalla / 2, alto_pantalla * 0.06);
+
+  float col1 = ancho_pantalla * 0.25;
+  float col2 = ancho_pantalla * 0.75;
+  text("MEMORIA", col1, alto_pantalla * 0.16);
+  text("REACCIÓN", col2, alto_pantalla * 0.16);
+  line(ancho_pantalla / 2, alto_pantalla * 0.12, ancho_pantalla / 2, alto_pantalla * 0.9);
+
+  dibujar_columna_top(top_memoria, col1, false);
+  dibujar_columna_top(top_reaccion, col2, true);
+
+  textAlign(CENTER, CENTER);
+  text("CLICK O TECLA PARA VOLVER", ancho_pantalla / 2, alto_pantalla * 0.95);
+}
+
+void dibujar_columna_top(ArrayList<Jugada> lista, float centro_x, boolean es_reaccion) {
+  float ancho_col = ancho_pantalla * 0.42;
+  float x_izq = centro_x - ancho_col / 2;
+  float x_der = centro_x + ancho_col / 2;
+  float y_inicio = alto_pantalla * 0.26;
+  float paso = alto_pantalla * 0.065;
+
+  if (lista.size() == 0) {
+    textAlign(CENTER, CENTER);
+    text("SIN DATOS", centro_x, y_inicio);
+    return;
+  }
+
+  for (int i = 0; i < lista.size() && i < MAX_TOP; i++) {
+    Jugada j = lista.get(i);
+    float y = y_inicio + i * paso;
+
+    textAlign(LEFT, CENTER);
+    text((i + 1) + ". " + j.nombre, x_izq, y);
+
+    textAlign(RIGHT, CENTER);
+    if (es_reaccion) {
+      text(nf(j.valor, 1, 3) + " s", x_der, y);
+    } else {
+      text(str(int(j.valor)), x_der, y);
+    }
   }
 }
