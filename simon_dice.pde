@@ -1,0 +1,648 @@
+import processing.serial.*;
+Serial puertoSerial;
+
+int ancho_pantalla=960;
+int alto_pantalla=540;
+float tamano_fuente= alto_pantalla*0.05;
+PFont fuentePersonalizada;
+float separacion= ancho_pantalla*0.03;
+float ancho_boton=(ancho_pantalla/2)-separacion;
+float alto_boton=(alto_pantalla/2)-separacion;
+float primer_posicionx=(ancho_pantalla/4)-(ancho_boton/2), primer_posiciony=(alto_pantalla/4)-(alto_boton/2);
+float segunda_posicionx=3*(ancho_pantalla/4)-(ancho_boton/2);
+float segunda_posiciony=3*(alto_pantalla/4)-(alto_boton/2);
+int boton_serial = 0;
+int tiempo_encendido_serial = 0;
+boolean juego_activo = false; 
+int estado_juego = 0;         
+int nivel_juego = 0;         
+int tiempo_fin_juego = 0;   
+String linea_serial = "";
+boolean mostrando_reaccion = false;
+float tiempo_reaccion_seg = 0;      
+int tiempo_fin_reaccion = 0;  
+boolean mostrando_tutorial = false;
+int pagina_tutorial = 1;
+int tiempo_cambio_tutorial = 0;
+int duracion_pagina_tutorial = 5000;
+boolean pidiendo_nombre = false;   // true mientras se muestra la pantalla de nombre
+int juego_pendiente = 0;           // 1 = memoria, 2 = reaccion (el juego que se va a iniciar)
+String nombre_ingresado = "";      // lo que se va escribiendo
+String nombre_jugador = "";        // nombre confirmado de la partida en curso
+int modo_actual = 0;               // 0 = ninguno, 1 = memoria, 2 = reaccion (partida con nombre)
+boolean mostrando_top = false;
+boolean ignorar_release = false;   // evita cerrar el TOP con el mismo click que lo abrio
+int MAX_TOP = 10;                  // cantidad de jugadas que se guardan por juego
+ArrayList<Jugada> top_memoria = new ArrayList<Jugada>();
+ArrayList<Jugada> top_reaccion = new ArrayList<Jugada>();
+class Jugada {
+  String nombre;
+  float valor;
+  Jugada(String n, float v) {
+    nombre = n;
+    valor = v;
+  }
+}
+void settings (){
+  size(ancho_pantalla,alto_pantalla);
+  }
+
+void setup() {
+  println("El programa ha comenzado!");
+  fuentePersonalizada = createFont("fuente.ttf", int(tamano_fuente));
+  printArray(Serial.list());
+  puertoSerial = new Serial(this, "COM3",9600);
+}
+
+void draw() {
+  int boton_posicion = 0;
+  int boton_a_dibujar;
+
+  background(0, 0, 0);
+  leer_puerto_serial();
+// NUEVO: pantalla para ingresar el nombre
+  if (pidiendo_nombre) {
+    pantalla_nombre();
+    return;
+  }
+
+  // NUEVO: pantalla del TOP
+  if (mostrando_top && !juego_activo) {
+    pantalla_top();
+    return;
+  }
+
+  if (mostrando_tutorial && !juego_activo) {
+    como_jugar();
+    return;
+  }
+
+  boton_posicion = donde_esta_el_mouse();
+  if (boton_serial != 0) {
+    boton_a_dibujar = boton_serial;
+  } else if (juego_activo) {
+    boton_a_dibujar = 0;
+  } else {
+    boton_a_dibujar = boton_posicion;
+  }
+
+  dibujar_botones(boton_a_dibujar);
+
+  if (!juego_activo) {
+    textFont(fuentePersonalizada);
+    textAlign(CENTER, CENTER);
+    text("MEMORIA", primer_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
+    text("REACCIÓN", segunda_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
+    text("TOP N.F", primer_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
+    text("COMO JUGAR", segunda_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
+  } else {
+    dibujar_estado_juego();
+  }
+
+  if (mostrando_reaccion && !juego_activo) {
+    dibujar_cartel_reaccion();
+  }
+
+  if (!juego_activo && (mousePressed)) {
+    switch (donde_esta_el_mouse()) {
+      case 1:
+        opcion_amarillo(boton_a_dibujar);
+        break;
+      case 2:
+        opcion_azul(boton_a_dibujar);
+        break;
+      case 3:
+        opcion_rojo(boton_a_dibujar);
+        break;
+      case 4:
+        opcion_verde(boton_a_dibujar);
+        break;
+    }
+    delay(200);
+  }
+}
+void dibujar_botones(int boton_a_dibujar){
+  if(boton_a_dibujar==1){
+    fill (255,255,0);
+  }else{
+    fill (128,128,0);
+  }
+  stroke(255,255,255);
+  rect (primer_posicionx, primer_posiciony, ancho_boton, alto_boton);
+  fill(128,128,128);
+  if(boton_a_dibujar==2){
+    fill (0,0,255); 
+  }else{
+    fill (0,0,128);
+  }
+  stroke(255,255,255);
+  rect (segunda_posicionx, primer_posiciony, ancho_boton, alto_boton);
+  fill(128,128,128);
+  if(boton_a_dibujar==3){
+    fill (255,0,0);
+  }else{
+    fill (128,0,0);
+  }
+  stroke(255,255,255);
+  rect (primer_posicionx, segunda_posiciony, ancho_boton, alto_boton);
+  fill(128,128,128);
+  if(boton_a_dibujar==4){
+    fill (0,255,0); 
+  }else{
+    fill (0,128,0); 
+  }
+  stroke(255,255,255);
+  rect (segunda_posicionx, segunda_posiciony, ancho_boton, alto_boton);
+  fill(128,128,128);
+}
+void dibujar_estado_juego(){
+  String linea1 = "";
+  String linea2 = "";
+
+  if (estado_juego == 1) {
+    linea1 = "MIRA LA SECUENCIA";
+    linea2 = "NIVEL " + nivel_juego;
+  } else if (estado_juego == 2) {
+    linea1 = "TU TURNO";
+    linea2 = "NIVEL " + nivel_juego;
+  } else if (estado_juego == 3) {
+    linea1 = "PERDISTE";
+    // Si fallo en la ronda N, completo N-1 rondas
+    linea2 = "NIVEL ALCANZADO: " + (nivel_juego - 1);
+  }
+  float panel_ancho = ancho_pantalla * 0.5;
+  float panel_alto = alto_pantalla * 0.22;
+  float panel_x = (ancho_pantalla - panel_ancho) / 2;
+  float panel_y = (alto_pantalla - panel_alto) / 2;
+  fill(0, 0, 0, 220);
+  stroke(255, 255, 255);
+  rect(panel_x, panel_y, panel_ancho, panel_alto, 10);
+
+  // Texto en blanco, dos lineas
+  fill(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+  text(linea1, ancho_pantalla / 2, alto_pantalla / 2 - tamano_fuente * 0.7);
+  text(linea2, ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
+}
+void dibujar_cartel_reaccion(){
+  // Mismo panel oscuro centrado que usa el cartel del Simon Dice
+  float panel_ancho = ancho_pantalla * 0.70;
+  float panel_alto = alto_pantalla * 0.22;
+  float panel_x = (ancho_pantalla - panel_ancho) / 2;
+  float panel_y = (alto_pantalla - panel_alto) / 2;
+  fill(0, 0, 0, 220);
+  stroke(255, 255, 255);
+  rect(panel_x, panel_y, panel_ancho, panel_alto, 10);
+  fill(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+  text("TU TIEMPO DE REACCION", ancho_pantalla / 2, alto_pantalla / 2 - tamano_fuente * 0.7);
+  text(nf(tiempo_reaccion_seg, 1, 3) + " SEGUNDOS", ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
+}
+
+void como_jugar() {
+  background(0, 0, 0);
+  fill(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+
+  switch (pagina_tutorial) {
+    case 1:
+      text("MEMORIA", ancho_pantalla / 2, alto_pantalla / 8);
+      text("Este modo es el clasico SIMON SAYS\nen el deberas repetir la secuencia\nque se vera en los leds", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+    case 2:
+      text("REACCIÓN", ancho_pantalla / 2, alto_pantalla / 8);
+      text("Este modo es para medir en\nsegundos cuanto tardas en\nreaccionar a un led que se enciende.\nUno al azar se encendera\ny deberas presionar lo mas rapido\nque puedas su boton\ncorrespondiente", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+    case 3:
+      text("TOP", ancho_pantalla / 2, alto_pantalla / 8);
+      text("Aca podras ver los mejores\npuntajes obtenidos en cualquiera\nde los 2 modos.\nHace tu mejor intento para\ningresar a los top!!!", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+    case 4:
+      text("CREDITOS", ancho_pantalla / 2, alto_pantalla / 8);
+      text("HECHO POR:\nPEDRO RECABBAREN\nY\nJUAN IGNACIO PEÑA Y LILLO", ancho_pantalla / 2, alto_pantalla / 2);
+      break;
+  }
+
+  if (millis() - tiempo_cambio_tutorial >= duracion_pagina_tutorial) {
+    tiempo_cambio_tutorial = millis();
+    pagina_tutorial++;
+    if (pagina_tutorial > 4) {
+      mostrando_tutorial = false;
+      pagina_tutorial = 1;
+    }
+  }
+}
+int donde_esta_el_mouse(){
+  int donde=0;
+  if((mouseX>primer_posicionx && mouseX<primer_posicionx+ancho_boton && mouseY>primer_posiciony && mouseY<primer_posiciony+alto_boton) || boton_serial==1){
+    donde=1;
+  }
+  if(mouseX>segunda_posicionx && mouseX<segunda_posicionx+ancho_boton && mouseY>primer_posiciony && mouseY<primer_posiciony+alto_boton){
+    donde=2;
+  }
+  if(mouseX>primer_posicionx && mouseX<primer_posicionx+ancho_boton && mouseY>segunda_posiciony && mouseY<segunda_posiciony+alto_boton){
+    donde=3;
+  }
+  if(mouseX>segunda_posicionx && mouseX<segunda_posicionx+ancho_boton && mouseY>segunda_posiciony && mouseY<segunda_posiciony+alto_boton){
+    donde=4;
+  }
+  return donde;
+}
+
+void opcion_amarillo(int boton_a_dibujar){
+  println("CLICK EN AMARILLO");//ahora tengo que desarrollar esta funcion que va a hacer
+  dibujar_botones(boton_a_dibujar);
+  boolean click_en_memoria = mousePressed
+    && mouseX > primer_posicionx && mouseX < primer_posicionx + ancho_boton
+    && mouseY > primer_posiciony && mouseY < primer_posiciony + alto_boton;
+  if (click_en_memoria) {
+    println("INICIANDO SIMON DICE CON EL MOUSE");//DESPUES BORRAR
+    pedir_nombre(1);
+  } else {
+    //puertoSerial.write('a'); // comportamiento que ya tenias
+  }
+  delay(100);
+}
+void opcion_azul(int boton_a_dibujar){
+  boolean click_en_memoria = mousePressed
+    && mouseX > segunda_posicionx && mouseX < segunda_posicionx + ancho_boton
+    && mouseY > primer_posiciony && mouseY < primer_posiciony + alto_boton;
+  if (click_en_memoria) {
+    println("INICIANDO REACCION CON EL MOUSE");//DESPUES BORRAR
+    pedir_nombre(2);
+  } else {
+    //puertoSerial.write('z');
+  }
+  delay(100);
+}
+void opcion_rojo(int boton_a_dibujar){
+  println("CLICK EN ROJO");//ahora tengo que desarrollar esta funcion que va a hacer
+  dibujar_botones(boton_a_dibujar);
+  puertoSerial.write('r');
+  abrir_top();   // NUEVO
+  delay(100);
+}
+void opcion_verde(int boton_a_dibujar){
+  println("CLICK EN VERDE");//ahora tengo que desarrollar esta funcion que va a hacer
+  dibujar_botones(boton_a_dibujar);
+  puertoSerial.write('v');
+  mostrando_tutorial = true;
+  pagina_tutorial = 1;
+  tiempo_cambio_tutorial = millis();
+  delay(100);
+}
+int duracion_encendido(){
+  if (juego_activo) {
+    return 350;
+  }
+  return 250;
+}
+void procesar_linea_reaccion(){
+  float valor = float(linea_serial);
+  if (Float.isNaN(valor)) {
+    return;
+  }
+  if (linea_serial.indexOf('.') == -1) {
+    valor = valor / 1000.0; 
+  }
+  tiempo_reaccion_seg = valor;
+  mostrando_reaccion = true;
+  tiempo_fin_reaccion = millis() + 4000;
+  println("TIEMPO DE REACCION: " + valor + " s");//DESPUES BORRAR
+   if (modo_actual == 2 && nombre_jugador.length() > 0) {
+    guardar_jugada("top_reaccion.txt", nombre_jugador, valor, true);
+    nombre_jugador = "";
+    modo_actual = 0;
+  }
+}
+
+void leer_puerto_serial(){
+  if (puertoSerial == null) return;//BORRAAAAAR
+  char comando='x';
+  while(puertoSerial.available()>0){
+    comando = (char) puertoSerial.read();
+    if(comando == 'A'){
+      boton_serial=1;
+      tiempo_encendido_serial = millis() + duracion_encendido();
+      println("AMARILLO");//DESPUES BORRAR
+    }
+    if(comando == 'Z'){
+      boton_serial=2;
+      tiempo_encendido_serial = millis() + duracion_encendido();
+      println("AZUL");//DESPUES BORRAR
+    }
+    if(comando == 'R'){
+      boton_serial=3;
+      tiempo_encendido_serial = millis() + duracion_encendido();
+      println("ROJO");//DESPUES BORRAR
+      // NUEVO: el boton rojo fisico abre / cierra el TOP
+      if (!juego_activo && !pidiendo_nombre) {
+        if (mostrando_top) {
+          if (millis() - tiempo_abrir_top_guardado() > 600) {
+            mostrando_top = false;
+          }
+        } else {
+          abrir_top();
+        }
+      }
+    }
+    if(comando == 'V'){
+      boton_serial=4;
+      tiempo_encendido_serial = millis() + duracion_encendido();
+      println("VERDE");//DESPUES BORRAR
+        if (mostrando_top) {
+        mostrando_top = false;   // con el TOP abierto, el verde solo lo cierra
+      } else if (!juego_activo && !pidiendo_nombre) {
+        if (!mostrando_tutorial) {
+          mostrando_tutorial = true;
+          pagina_tutorial = 1;
+          tiempo_cambio_tutorial = millis();
+        }else{
+          pagina_tutorial++;
+          tiempo_cambio_tutorial = millis();
+          if (pagina_tutorial > 4) {
+            mostrando_tutorial = false;
+            pagina_tutorial = 1;
+          }
+        }
+      }
+    }
+    // NUEVO: el Arduino avisa que se pulso el boton fisico de un juego -> pedir nombre
+    if(comando == 'K' && !juego_activo && !pidiendo_nombre){
+      pedir_nombre(1);   // memoria
+    }
+    if(comando == 'L' && !juego_activo && !pidiendo_nombre){
+      pedir_nombre(2);   // reaccion
+    }
+    if(comando == 'J'){  
+      juego_activo = true;
+      estado_juego = 1;
+      nivel_juego = 0;
+      boton_serial = 0;
+      println("INICIO DEL SIMON DICE");//DESPUES BORRAR
+    }
+    if(comando == 'M' && juego_activo){ 
+      estado_juego = 1;
+      nivel_juego++;
+    }
+    if(comando == 'T' && juego_activo){ 
+      estado_juego = 2;
+    }
+    if(comando == 'X' && juego_activo){  
+      estado_juego = 3;
+      tiempo_fin_juego = millis() + 3000; 
+      println("GAME OVER");
+       // NUEVO: guardar la jugada en el top de memoria (mayor nivel = mejor)
+      if (modo_actual == 1 && nombre_jugador.length() > 0) {
+        int puntaje = nivel_juego - 1;   // rondas completadas
+        if (puntaje > 0) {
+          guardar_jugada("top_memoria.txt", nombre_jugador, puntaje, false);
+        }
+        nombre_jugador = "";
+        modo_actual = 0;
+      }
+    }
+    if((comando >= '0' && comando <= '9') || comando == '.'){
+      linea_serial += comando;
+    }
+    if(comando == '\n' && linea_serial.length() > 0){
+      procesar_linea_reaccion();
+      linea_serial = "";
+    }
+   }
+   if (boton_serial != 0 && millis() > tiempo_encendido_serial) {
+    boton_serial = 0;
+  }
+  if (juego_activo && estado_juego == 3 && millis() > tiempo_fin_juego) {
+    juego_activo = false;
+    estado_juego = 0;
+  }
+  if (mostrando_reaccion && millis() > tiempo_fin_reaccion) {
+    mostrando_reaccion = false;
+  }
+}
+  // =====================================================================
+//  NUEVO: PEDIR NOMBRE
+// =====================================================================
+
+int tiempo_abrir_top = 0;
+int tiempo_abrir_top_guardado() {
+  return tiempo_abrir_top;
+}
+
+void pedir_nombre(int juego) {
+  pidiendo_nombre = true;
+  mostrando_top = false;
+  mostrando_tutorial = false;
+  juego_pendiente = juego;
+  nombre_ingresado = "";
+}
+
+void confirmar_nombre() {
+  nombre_jugador = nombre_ingresado.trim();
+  modo_actual = juego_pendiente;
+  pidiendo_nombre = false;
+  if (juego_pendiente == 1) {
+    puertoSerial.write('s');   // el Arduino arranca Memoria
+  } else if (juego_pendiente == 2) {
+    puertoSerial.write('p');   // el Arduino arranca Reacción
+  }
+}
+void pantalla_nombre() {
+  background(0, 0, 0);
+  fill(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+  text("INGRESA TU NOMBRE", ancho_pantalla / 2, alto_pantalla * 0.2);
+  if (juego_pendiente == 1) {
+    text("MODO MEMORIA", ancho_pantalla / 2, alto_pantalla * 0.3);
+  } else {
+    text("MODO REACCIÓN", ancho_pantalla / 2, alto_pantalla * 0.3);
+  }
+  // Caja de texto con cursor parpadeante
+  float caja_ancho = ancho_pantalla * 0.5;
+  float caja_alto = alto_pantalla * 0.14;
+  float caja_x = (ancho_pantalla - caja_ancho) / 2;
+  float caja_y = alto_pantalla * 0.45;
+  noFill();
+  stroke(255, 255, 255);
+  rect(caja_x, caja_y, caja_ancho, caja_alto, 10);
+
+  String cursor = ((millis() / 500) % 2 == 0) ? "_" : "";
+  fill(255, 255, 255);
+  text(nombre_ingresado + cursor, ancho_pantalla / 2, caja_y + caja_alto / 2);
+
+  text("ENTER: JUGAR     ESC: VOLVER", ancho_pantalla / 2, alto_pantalla * 0.8);
+}
+
+void keyPressed() {
+  if (pidiendo_nombre) {
+    if (key == ESC) {
+      key = 0;                       // evita que ESC cierre el programa
+      pidiendo_nombre = false;
+    } else if (key == ENTER || key == RETURN) {
+      if (nombre_ingresado.trim().length() > 0) {
+        confirmar_nombre();
+      }
+    } else if (key == BACKSPACE) {
+      if (nombre_ingresado.length() > 0) {
+        nombre_ingresado = nombre_ingresado.substring(0, nombre_ingresado.length() - 1);
+      }
+    } else if (key != CODED && (Character.isLetterOrDigit(key) || key == ' ')) {
+      if (nombre_ingresado.length() < 10) {
+        nombre_ingresado += Character.toUpperCase(key);
+      }
+    }
+  } else if (mostrando_top) {
+    if (key == ESC) {
+      key = 0;
+    }
+    mostrando_top = false;
+  }
+}
+
+void mouseReleased() {
+  if (mostrando_top) {
+    if (ignorar_release) {
+      ignorar_release = false;   // es el release del click que abrio el TOP
+    } else {
+      mostrando_top = false;
+    }
+  }
+}
+
+
+// =====================================================================
+//  NUEVO: TOP (guardado en archivos dentro de la carpeta "data")
+//  Formato de cada linea:  NOMBRE;valor
+//  top_memoria.txt  -> valor = nivel alcanzado (mayor es mejor)
+//  top_reaccion.txt -> valor = segundos         (menor es mejor)
+// =====================================================================
+
+ArrayList<Jugada> cargar_top(String archivo) {
+  ArrayList<Jugada> lista = new ArrayList<Jugada>();
+  String ruta = dataPath(archivo);
+  if (!new File(ruta).exists()) {
+    return lista;
+  }
+  String[] lineas = loadStrings(ruta);
+  if (lineas == null) {
+    return lista;
+  }
+  for (int i = 0; i < lineas.length; i++) {
+    String[] partes = split(lineas[i], ';');
+    if (partes.length == 2) {
+      float valor = float(partes[1]);
+      if (!Float.isNaN(valor)) {
+        lista.add(new Jugada(partes[0], valor));
+      }
+    }
+  }
+  return lista;
+}
+
+void ordenar_top(ArrayList<Jugada> lista, boolean menor_es_mejor) {
+  // Ordenamiento burbuja (estable): ante empate queda primero la jugada mas vieja
+  for (int i = 0; i < lista.size() - 1; i++) {
+    for (int j = 0; j < lista.size() - 1 - i; j++) {
+      Jugada a = lista.get(j);
+      Jugada b = lista.get(j + 1);
+      boolean intercambiar;
+      if (menor_es_mejor) {
+        intercambiar = a.valor > b.valor;
+      } else {
+        intercambiar = a.valor < b.valor;
+      }
+      if (intercambiar) {
+        lista.set(j, b);
+        lista.set(j + 1, a);
+      }
+    }
+  }
+}
+
+void guardar_jugada(String archivo, String nombre, float valor, boolean menor_es_mejor) {
+  ArrayList<Jugada> lista = cargar_top(archivo);
+  lista.add(new Jugada(nombre, valor));   // la misma persona puede repetirse
+  ordenar_top(lista, menor_es_mejor);
+
+  while (lista.size() > MAX_TOP) {
+    lista.remove(lista.size() - 1);
+  }
+
+  String[] lineas = new String[lista.size()];
+  for (int i = 0; i < lista.size(); i++) {
+    Jugada j = lista.get(i);
+    if (menor_es_mejor) {
+      lineas[i] = j.nombre + ";" + str(j.valor);
+    } else {
+      lineas[i] = j.nombre + ";" + str(int(j.valor));
+    }
+  }
+  saveStrings(dataPath(archivo), lineas);
+  println("JUGADA GUARDADA EN " + archivo + ": " + nombre + " -> " + valor);//DESPUES BORRAR
+}
+
+void abrir_top() {
+  top_memoria = cargar_top("top_memoria.txt");
+  ordenar_top(top_memoria, false);
+  top_reaccion = cargar_top("top_reaccion.txt");
+  ordenar_top(top_reaccion, true);
+  mostrando_top = true;
+  tiempo_abrir_top = millis();
+  ignorar_release = mousePressed;   // si se abrio con el mouse, ignorar su release
+}
+
+void pantalla_top() {
+  background(0, 0, 0);
+  fill(255, 255, 255);
+  stroke(255, 255, 255);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+
+  text("TOP N.F", ancho_pantalla / 2, alto_pantalla * 0.06);
+
+  float col1 = ancho_pantalla * 0.25;
+  float col2 = ancho_pantalla * 0.75;
+  text("MEMORIA", col1, alto_pantalla * 0.16);
+  text("REACCIÓN", col2, alto_pantalla * 0.16);
+  line(ancho_pantalla / 2, alto_pantalla * 0.12, ancho_pantalla / 2, alto_pantalla * 0.9);
+
+  dibujar_columna_top(top_memoria, col1, false);
+  dibujar_columna_top(top_reaccion, col2, true);
+
+  textAlign(CENTER, CENTER);
+  text("CLICK O TECLA PARA VOLVER", ancho_pantalla / 2, alto_pantalla * 0.95);
+}
+
+void dibujar_columna_top(ArrayList<Jugada> lista, float centro_x, boolean es_reaccion) {
+  float ancho_col = ancho_pantalla * 0.42;
+  float x_izq = centro_x - ancho_col / 2;
+  float x_der = centro_x + ancho_col / 2;
+  float y_inicio = alto_pantalla * 0.26;
+  float paso = alto_pantalla * 0.065;
+
+  if (lista.size() == 0) {
+    textAlign(CENTER, CENTER);
+    text("SIN DATOS", centro_x, y_inicio);
+    return;
+  }
+
+  for (int i = 0; i < lista.size() && i < MAX_TOP; i++) {
+    Jugada j = lista.get(i);
+    float y = y_inicio + i * paso;
+
+    textAlign(LEFT, CENTER);
+    text((i + 1) + ". " + j.nombre, x_izq, y);
+
+    textAlign(RIGHT, CENTER);
+    if (es_reaccion) {
+      text(nf(j.valor, 1, 3) + " s", x_der, y);
+    } else {
+      text(str(int(j.valor)), x_der, y);
+    }
+  }
+}
