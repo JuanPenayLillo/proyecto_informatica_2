@@ -9,15 +9,49 @@ BotonLed botones[4] = {
   BotonLed(3, 2)    // verde
 };
 
-const int buzzer=10;
-//ACA EMPEZAMOS CON EL NODO PARA LA SECUENCIA
-struct Nodo{
-  uint8_t color;
-  Nodo* siguiente;
-};
-Nodo* cabeza = nullptr;
+const int buzzer = 10;
 const unsigned long TIEMPO_LIMITE_RESPUESTA = 5000;
-unsigned long momento_pulsacion = 0, inicio_reaccion, tiempo;
+
+class Cronometro {
+  private:
+    unsigned long inicioMs;
+    unsigned long acumuladoMs;
+    bool corriendo;
+
+  public:
+    Cronometro() {
+      inicioMs = 0;
+      acumuladoMs = 0;
+      corriendo = false;
+    }
+
+    void iniciar() {
+      if (!corriendo) {
+        inicioMs = millis();
+        corriendo = true;
+      }
+    }
+
+    void detener() {
+      if (corriendo) {
+        acumuladoMs += (millis() - inicioMs);
+        corriendo = false;
+      }
+    }
+
+    void resetear() {
+      inicioMs = 0;
+      acumuladoMs = 0;
+      corriendo = false;
+    }
+
+    unsigned long transcurridoMs() const {
+      if (corriendo) {
+        return acumuladoMs + (millis() - inicioMs);
+      }
+      return acumuladoMs;
+    }
+};
 
 void encender_todos() {
   for (int i = 0; i < 4; i++) botones[i].encender();
@@ -59,50 +93,93 @@ void animacion_error() {
   }
 }
 
-void agregar_nodo(uint8_t color){
-  Nodo* nuevo = new Nodo;
-  nuevo->color = color;
-  nuevo->siguiente=nullptr;
-  if (cabeza == nullptr) {
-    cabeza = nuevo;
-    return;
-  }
+class Secuencia {
+  private:
+    struct Nodo {
+      uint8_t color;
+      Nodo* siguiente;
+    };
+    Nodo* cabeza;
 
-  Nodo* actual = cabeza;
-  while (actual->siguiente != nullptr) {
-    actual = actual->siguiente;
-  }
-  actual->siguiente = nuevo;
-}
+  public:
+    Secuencia() {
+      cabeza = nullptr;
+    }
 
-void borrar_secuencia() {
-  while (cabeza != nullptr) {
-    Nodo* temp = cabeza;
-    cabeza = cabeza->siguiente;
-    delete temp;
-  }
-}
+    ~Secuencia() {
+      limpiar();
+    }
 
-void reproducir_secuencia() {
-  delay(400);
-  for (Nodo* actual = cabeza; actual != nullptr; actual = actual->siguiente) {
-    encender_led_y_buzzer(actual->color, 350);
-    delay(200);
-  }
-}
+    void agregarColor(uint8_t color) {
+      Nodo* nuevo = new Nodo;
+      nuevo->color = color;
+      nuevo->siguiente = nullptr;
 
-int leer_boton() {
+      if (cabeza == nullptr) {
+        cabeza = nuevo;
+        return;
+      }
+
+      Nodo* actual = cabeza;
+      while (actual->siguiente != nullptr) {
+        actual = actual->siguiente;
+      }
+      actual->siguiente = nuevo;
+    }
+
+    void limpiar() {
+      while (cabeza != nullptr) {
+        Nodo* temp = cabeza;
+        cabeza = cabeza->siguiente;
+        delete temp;
+      }
+    }
+
+    int obtenerColorEn(int indice) const {
+      int pos = 0;
+      for (Nodo* actual = cabeza; actual != nullptr; actual = actual->siguiente) {
+        if (pos == indice) {
+          return actual->color;
+        }
+        pos++;
+      }
+      return -1;
+    }
+
+    void reproducir() const {
+      delay(400);
+      for (Nodo* actual = cabeza; actual != nullptr; actual = actual->siguiente) {
+        encender_led_y_buzzer(actual->color, 350);
+        delay(200);
+      }
+    }
+};
+
+Secuencia secuenciaJuego;
+Cronometro cronoReaccion;
+Cronometro cronoEspera;
+
+int leer_boton(Cronometro* cronoMedicion = nullptr) {
   int pulsado = -1;
-  unsigned long inicio_espera = millis();
+  cronoEspera.resetear();
+  cronoEspera.iniciar();
+
   while (pulsado == -1) {
     for (int i = 0; i < 4 && pulsado == -1; i++) {
       if (botones[i].estaPresionado()) pulsado = i;
     }
-    if (pulsado == -1 && millis() - inicio_espera > TIEMPO_LIMITE_RESPUESTA) {
+    if (pulsado == -1 && cronoEspera.transcurridoMs() > TIEMPO_LIMITE_RESPUESTA) {
+      cronoEspera.detener();
       return -1;
     }
   }
-  momento_pulsacion = millis();// LED y buzzer encendidos mientras se mantiene apretado
+
+  if (cronoMedicion != nullptr) {
+    cronoMedicion->detener();
+  }
+  cronoEspera.detener();
+
+  // LED y buzzer encendidos mientras se mantiene apretado
   botones[pulsado].encender();
   digitalWrite(buzzer, HIGH);
   while (botones[pulsado].estaPresionado()) {}
@@ -115,25 +192,25 @@ int leer_boton() {
 void jugar_simon_dice() {
   int nivel = 0;
   bool vivo = true;
+  secuenciaJuego.limpiar();
 
   Serial.write('J');
   while (botones[0].estaPresionado()) {}
   delay(250);
 
   while (vivo) {
-    agregar_nodo(random(0, 4));
+    secuenciaJuego.agregarColor(random(0, 4));
     Serial.write('M');
-    reproducir_secuencia();
+    secuenciaJuego.reproducir();
     Serial.write('T');
 
-    Nodo* actual = cabeza;
     for (int i = 0; i <= nivel && vivo; i++) {
-      if (leer_boton() == actual->color) {
-        actual = actual->siguiente;
-      } else {
+      int esperado = secuenciaJuego.obtenerColorEn(i);
+      if (leer_boton() != esperado) {
         vivo = false;
       }
     }
+
     if (vivo) {
       nivel++;
       delay(300);
@@ -142,7 +219,7 @@ void jugar_simon_dice() {
 
   Serial.write('X');
   for (int k = 0; k < 3; k++) animacion_escalonada();
-  borrar_secuencia();
+  secuenciaJuego.limpiar();
   while (Serial.available() > 0) Serial.read();
 }
 
@@ -150,12 +227,15 @@ void reaccion() {
   delay(1000 + random(0, 1000));
   uint8_t objetivo = random(0, 4);
   botones[objetivo].encender();
-  inicio_reaccion = millis();
 
-  int pulsado = leer_boton();
+  cronoReaccion.resetear();
+  cronoReaccion.iniciar();
+
+  int pulsado = leer_boton(&cronoReaccion);
+  cronoReaccion.detener();
 
   if (pulsado == objetivo) {
-    tiempo = momento_pulsacion - inicio_reaccion;
+    unsigned long tiempo = cronoReaccion.transcurridoMs();
     Serial.println(tiempo);
     for (int k = 0; k < 3; k++) animacion_escalonada();
   } else {
@@ -192,29 +272,28 @@ void leer_puerto_serial() {
 
 void setup() {
   Serial.begin(9600);
-  pinMode(buzzer,OUTPUT);
-  for(int i = 0; i < 4; i++){
+  pinMode(buzzer, OUTPUT);
+  for (int i = 0; i < 4; i++) {
     botones[i].iniciar();
   }
   randomSeed(analogRead(A0));
 }
 
-
-void loop(){
-  for(int i = 0; i < 4; i++){
+void loop() {
+  for (int i = 0; i < 4; i++) {
     botones[i].copiarBotonAlLed();
   }
   leer_puerto_serial();
 
   bool alguno = false;
-  for(int i = 0; i < 4; i++){
-    if(botones[i].estaPresionado()){
+  for (int i = 0; i < 4; i++) {
+    if (botones[i].estaPresionado()) {
       alguno = true;
     }
   }
   digitalWrite(buzzer, alguno ? HIGH : LOW);
 
-  //ACA EMPEZAMOS CON LA COMUNICACION SERIAL
+  // COMUNICACION SERIAL POR PULSACION
   if (botones[AMARILLO].seAcabaDePresionar()) {
     Serial.write('A');
     botones[AMARILLO].parpadear(180);
