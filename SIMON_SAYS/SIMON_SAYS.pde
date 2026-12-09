@@ -86,27 +86,33 @@ void draw() {
 
   background(0, 0, 0);
   leer_puerto_serial();
-
+  
+  //MOSTRAMOS PANTALLA DONDE SE PIDE NOMBRE EN CASO DE QUE SEA NECESARIO
   if (pidiendo_nombre) {
     pantalla_nombre();
     return;
   }
 
+  //MOSTRAMOS TOP EN CASO QUE SEA POSIBLE
   if (mostrando_top && !juego_activo) {
     pantalla_top();
     return;
   }
 
+  //MOSTRAMOS TUTORIAL CUANDO SEA NECESARIO
   if (mostrando_tutorial && !juego_activo) {
     como_jugar();
     return;
   }
 
+  //MOSTRAMOS GRAFICA DE EVOLUCION DE LOS ULTIMOS 10 JUEGOS DE REACCION CUANDO SE PIDA
   if (mostrando_grafica_reaccion && !juego_activo) {
     grafica_reaccion();
     return;
   }
 
+  //VERIFICAMOS DONDE ESTA UBICADO EL MOUSE Y QUE BOTON SE PULSA FISICAMENTE PAR ASIGNARLO A BOTON A DIBUJAR
+  //Y GENERAR EL EFECTO DE QUE SE ENCIENDE EN LA PANTALLA
   boton_posicion = donde_esta_el_mouse();
   if (boton_serial != 0) {
     boton_a_dibujar = boton_serial;
@@ -116,8 +122,10 @@ void draw() {
     boton_a_dibujar = boton_posicion;
   }
 
+  //SE GENERA EL EFECTO DE QUE SE ENCIENDE EL BOTON
   dibujar_botones(boton_a_dibujar);
 
+  //SE DIBUJA MENU PRINCIPAL EN CASO DE QUE NO SE ESTE JUGANDO
   if (!juego_activo) {
     textFont(fuentePersonalizada);
     textAlign(CENTER, CENTER);
@@ -126,13 +134,16 @@ void draw() {
     text("TOPS", primer_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
     text("COMO JUGAR", segunda_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
   } else {
+    //SI SE ESTA JUGANDO SE MUESTRA ESE JUEGO
     dibujar_estado_juego();
   }
 
+  //SE MUESTRA EL TIEMPO DE REACCION LUEGO DE JUGAR
   if (mostrando_reaccion && !juego_activo) {
     dibujar_cartel_reaccion();
   }
 
+  //SE PERMITE SELECCIONAR OPCION CON EL MOUSE
   if (!juego_activo && mousePressed) {
     switch (donde_esta_el_mouse()) {
       case 1:
@@ -152,6 +163,7 @@ void draw() {
   }
 }
 
+//FUNCION QUE GENERA EL EFECTO DE ENCENDIDO
 void dibujar_botones(int boton_a_dibujar) {
   if (boton_a_dibujar == 1) {
     fill(255, 255, 0);
@@ -188,6 +200,9 @@ void dibujar_botones(int boton_a_dibujar) {
   fill(128, 128, 128);
 }
 
+//PANTALLA DE JUEGO DONDE SE UTILIZAN LOS SIGUIENTES PRINCIPIOS
+// estado_juego=1 se muestra la secuencia de memoria; estado_juego=2; esperando que el jugador la repita
+// estado_juego=3 el jugador perdio y se le dice hasta que nivel alcanzo
 void dibujar_estado_juego() {
   String linea1 = "";
   String linea2 = "";
@@ -202,7 +217,8 @@ void dibujar_estado_juego() {
     linea1 = "PERDISTE";
     linea2 = "NIVEL ALCANZADO: " + (nivel_juego - 1);
   }
-
+  
+  //SE CALCULA TAMAÑO DEL RECUADRO PARA FACILITAR LA LECTURA DE LO QUE SE MUESTRA
   float panel_ancho = ancho_pantalla * 0.5;
   float panel_alto = alto_pantalla * 0.22;
   float panel_x = (ancho_pantalla - panel_ancho) / 2;
@@ -211,6 +227,7 @@ void dibujar_estado_juego() {
   stroke(255, 255, 255);
   rect(panel_x, panel_y, panel_ancho, panel_alto, 10);
 
+  //SE MUESTRA
   fill(255, 255, 255);
   textFont(fuentePersonalizada);
   textAlign(CENTER, CENTER);
@@ -218,6 +235,7 @@ void dibujar_estado_juego() {
   text(linea2, ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
 }
 
+//FUNCION DONDE SE MUESTRAN LOS RESULTADOS DE LA REACCION DEL JUGADOR
 void dibujar_cartel_reaccion() {
   float panel_ancho = ancho_pantalla * 0.70;
   float panel_alto = alto_pantalla * 0.22;
@@ -234,6 +252,7 @@ void dibujar_cartel_reaccion() {
   text(nf(tiempo_reaccion_seg, 1, 3) + " SEGUNDOS", ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
 }
 
+//TUTORIAL
 void como_jugar() {
   background(0, 0, 0);
   fill(255, 255, 255);
@@ -269,6 +288,7 @@ void como_jugar() {
   }
 }
 
+//FUNCION QUE DETECTA POSICION DEL MOUSE PARA GENERAR EL EFECTO DE ENCENDIDO
 int donde_esta_el_mouse() {
   int donde = 0;
   if ((mouseX > primer_posicionx && mouseX < primer_posicionx + ancho_boton && mouseY > primer_posiciony && mouseY < primer_posiciony + alto_boton) || boton_serial == 1) {
@@ -286,6 +306,7 @@ int donde_esta_el_mouse() {
   return donde;
 }
 
+//FUNCION QUE DETECTA CUANDO SE PULSA EL BOTON AMARILLO EN EL MENU PRINCIPAL
 void opcion_amarillo(int boton_a_dibujar) {
   println("CLICK EN AMARILLO");
   dibujar_botones(boton_a_dibujar);
@@ -299,6 +320,7 @@ void opcion_amarillo(int boton_a_dibujar) {
   delay(100);
 }
 
+//FUNCION QUE DETECTA CUANDO SE PULSA EL BOTON AZUL EN EL MENU PRINCIPAL
 void opcion_azul(int boton_a_dibujar) {
   boolean click_en_reaccion = mousePressed
     && mouseX > segunda_posicionx && mouseX < segunda_posicionx + ancho_boton
@@ -310,6 +332,7 @@ void opcion_azul(int boton_a_dibujar) {
   delay(100);
 }
 
+//FUNCION QUE DETECTA CUANDO SE PULSA EL BOTON ROJO EN EL MENU PRINCIPAL
 void opcion_rojo(int boton_a_dibujar) {
   println("CLICK EN ROJO");
   dibujar_botones(boton_a_dibujar);
@@ -318,6 +341,7 @@ void opcion_rojo(int boton_a_dibujar) {
   delay(100);
 }
 
+//FUNCION QUE DETECTA CUANDO SE PULSA EL BOTON VERDE EN EL MENU PRINCIPAL
 void opcion_verde(int boton_a_dibujar) {
   println("CLICK EN VERDE");
   dibujar_botones(boton_a_dibujar);
@@ -335,6 +359,7 @@ int duracion_encendido() {
   return 250;
 }
 
+//SE GUARDA EL TIEMPO DE REACCION DEL JUGADOR
 void procesar_linea_reaccion() {
   String limpia = linea_serial.trim();
   float valor = float(limpia);
@@ -361,6 +386,7 @@ void procesar_linea_reaccion() {
   }
 }
 
+//FUNCION QUE PERMITE LA LECTURA DEL PUERTO SERIAL PARA PODER USAR EL PROGRAMA FISICAMENTE
 void leer_puerto_serial() {
   if (puertoSerial == null) return;
   char comando = 'x';
@@ -477,14 +503,11 @@ void leer_puerto_serial() {
   }
 }
 
-// =====================================================================
-//  PEDIR NOMBRE
-// =====================================================================
-
 int tiempo_abrir_top_guardado() {
   return tiempo_abrir_top;
 }
 
+// JUGADOR ESCRIBE SU NOMBRE
 void pedir_nombre(int juego) {
   pidiendo_nombre = true;
   mostrando_top = false;
@@ -505,6 +528,7 @@ void confirmar_nombre() {
   }
 }
 
+//PANTALLA PARA INGRESAR EL NOMBRE DEL JUGADOR
 void pantalla_nombre() {
   background(0, 0, 0);
   fill(255, 255, 255);
@@ -532,6 +556,7 @@ void pantalla_nombre() {
   text("ENTER: JUGAR     ESC: VOLVER", ancho_pantalla / 2, alto_pantalla * 0.8);
 }
 
+//FUNCION QUE VERIFICA COMO INTERACTUA EL USURARIO CON EL MOUSE CUANDO SE LO PIDE
 void keyPressed() {
   if (pidiendo_nombre) {
     if (key == ESC) {
@@ -577,10 +602,7 @@ void mouseReleased() {
   }
 }
 
-// =====================================================================
 //  TOP
-// =====================================================================
-
 ArrayList<Jugada> cargar_top(String archivo) {
   ArrayList<Jugada> lista = new ArrayList<Jugada>();
   String ruta = dataPath(archivo);
@@ -644,6 +666,7 @@ void guardar_jugada(String archivo, String nombre, float valor, boolean menor_es
   println("JUGADA GUARDADA EN " + archivo + ": " + nombre + " -> " + valor);
 }
 
+//FUNCION QUE ABRE EL ARCHIVO TOP MEMORIA Y REACCION PARA ORDENARLO Y MOSTRARLO
 void abrir_top() {
   top_memoria = cargar_top("top_memoria.txt");
   ordenar_top(top_memoria, false);
@@ -654,6 +677,8 @@ void abrir_top() {
   ignorar_release = mousePressed;
 }
 
+//PANTALLA QUE MUESTRA AMBOS TOP
+//MEMORIA A LA IZQUIERDA, REACCION A LA DERECHA
 void pantalla_top() {
   background(0, 0, 0);
   fill(255, 255, 255);
@@ -705,10 +730,7 @@ void dibujar_columna_top(ArrayList<Jugada> lista, float centro_x, boolean es_rea
   }
 }
 
-// =====================================================================
-//  CALCULO NUMERICO: GRAFICA ULTIMAS 10 PARTIDAS DE REACCION
-// =====================================================================
-
+//CALCULO NUMERICO: GRAFICA ULTIMAS 10 PARTIDAS DE REACCION
 void guardar_ultima_partida_reaccion(String archivo, String nombre, float valor, int maxPartidas) {
   ArrayList<Jugada> lista = cargar_top(archivo);
   lista.add(new Jugada(nombre, valor));

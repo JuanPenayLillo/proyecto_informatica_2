@@ -4,9 +4,9 @@ const uint8_t AMARILLO = 0, AZUL = 1, ROJO = 2, VERDE = 3;
 
 BotonLed botones[4] = {
   BotonLed(9, 8),   // amarillo (boton, led)
-  BotonLed(7, 6),   // azul
-  BotonLed(5, 4),   // rojo
-  BotonLed(3, 2)    // verde
+  BotonLed(7, 6),   // azul (boton, led)
+  BotonLed(5, 4),   // rojo (boton, led)
+  BotonLed(3, 2)    // verde (boton, led)
 };
 
 const int buzzer = 10;
