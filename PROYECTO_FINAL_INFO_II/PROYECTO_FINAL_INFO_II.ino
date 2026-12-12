@@ -82,28 +82,23 @@ void animacion_escalonada() {
   delay(150);
 }
 
-void animacion_error() {
-  for (int k = 0; k < 3; k++) {
-    digitalWrite(buzzer, HIGH);
-    encender_todos();
-    delay(200);
-    digitalWrite(buzzer, LOW);
-    apagar_todos();
-    delay(150);
-  }
-}
-
+// Cada nodo guarda el color de la secuencia y lo que tardo el jugador en pulsarlo
 class Secuencia {
   private:
     struct Nodo {
       uint8_t color;
+      unsigned long tiempoMs;   // tiempo que tardo en tocar este boton (0 = todavia sin registrar)
       Nodo* siguiente;
     };
     Nodo* cabeza;
+    unsigned long sumaTiemposMs;   // suma de todas las reacciones de la partida
+    unsigned int cantidadTiempos;  // cuantas reacciones se registraron en la partida
 
   public:
     Secuencia() {
       cabeza = nullptr;
+      sumaTiemposMs = 0;
+      cantidadTiempos = 0;
     }
 
     ~Secuencia() {
@@ -113,6 +108,7 @@ class Secuencia {
     void agregarColor(uint8_t color) {
       Nodo* nuevo = new Nodo;
       nuevo->color = color;
+      nuevo->tiempoMs = 0;
       nuevo->siguiente = nullptr;
 
       if (cabeza == nullptr) {
@@ -133,6 +129,8 @@ class Secuencia {
         cabeza = cabeza->siguiente;
         delete temp;
       }
+      sumaTiemposMs = 0;
+      cantidadTiempos = 0;
     }
 
     int obtenerColorEn(int indice) const {
@@ -144,6 +142,53 @@ class Secuencia {
         pos++;
       }
       return -1;
+    }
+
+    // Guarda en el nodo el tiempo de reaccion y lo suma al acumulado de la partida
+    void registrarTiempoEn(int indice, unsigned long tiempoMs) {
+      int pos = 0;
+      for (Nodo* actual = cabeza; actual != nullptr; actual = actual->siguiente) {
+        if (pos == indice) {
+          actual->tiempoMs = tiempoMs;
+          sumaTiemposMs += tiempoMs;
+          cantidadTiempos++;
+          return;
+        }
+        pos++;
+      }
+    }
+
+    long obtenerTiempoEn(int indice) const {
+      int pos = 0;
+      for (Nodo* actual = cabeza; actual != nullptr; actual = actual->siguiente) {
+        if (pos == indice) {
+          return actual->tiempoMs;
+        }
+        pos++;
+      }
+      return -1;
+    }
+
+    unsigned int cantidadRegistros() const {
+      return cantidadTiempos;
+    }
+
+    // Promedio de todas las reacciones de la partida (en ms)
+    unsigned long promedioMs() const {
+      if (cantidadTiempos == 0) return 0;
+      return sumaTiemposMs / cantidadTiempos;
+    }
+
+    // Promedio de las reacciones de la secuencia actual (un tiempo por cada paso)
+    unsigned long promedioSecuenciaMs() const {
+      unsigned long suma = 0;
+      unsigned int cantidad = 0;
+      for (Nodo* actual = cabeza; actual != nullptr; actual = actual->siguiente) {
+        suma += actual->tiempoMs;
+        cantidad++;
+      }
+      if (cantidad == 0) return 0;
+      return suma / cantidad;
     }
 
     void reproducir() const {
@@ -159,6 +204,7 @@ Secuencia secuenciaJuego;
 Cronometro cronoReaccion;
 Cronometro cronoEspera;
 
+// Espera un boton. Si recibe un cronometro, lo detiene en el instante exacto de la pulsacion
 int leer_boton(Cronometro* cronoMedicion = nullptr) {
   int pulsado = -1;
   cronoEspera.resetear();
@@ -206,41 +252,37 @@ void jugar_simon_dice() {
 
     for (int i = 0; i <= nivel && vivo; i++) {
       int esperado = secuenciaJuego.obtenerColorEn(i);
-      if (leer_boton() != esperado) {
+
+      // Se mide desde que se espera el boton hasta que se pulsa
+      cronoReaccion.resetear();
+      cronoReaccion.iniciar();
+      int pulsado = leer_boton(&cronoReaccion);
+
+      if (pulsado != esperado) {
         vivo = false;
+      } else {
+        secuenciaJuego.registrarTiempoEn(i, cronoReaccion.transcurridoMs());
       }
     }
 
     if (vivo) {
+      // 'N' + numero: promedio (ms) de la secuencia que acaba de completar
+      Serial.write('N');
+      Serial.println(secuenciaJuego.promedioSecuenciaMs());
       nivel++;
       delay(300);
     }
   }
 
+  // Primero el promedio (una linea con numero) y despues el fin de juego
+  if (secuenciaJuego.cantidadRegistros() > 0) {
+    Serial.println(secuenciaJuego.promedioMs());
+  }
   Serial.write('X');
+
   for (int k = 0; k < 3; k++) animacion_escalonada();
   secuenciaJuego.limpiar();
   while (Serial.available() > 0) Serial.read();
-}
-
-void reaccion() {
-  delay(1000 + random(0, 1000));
-  uint8_t objetivo = random(0, 4);
-  botones[objetivo].encender();
-
-  cronoReaccion.resetear();
-  cronoReaccion.iniciar();
-
-  int pulsado = leer_boton(&cronoReaccion);
-  cronoReaccion.detener();
-
-  if (pulsado == objetivo) {
-    unsigned long tiempo = cronoReaccion.transcurridoMs();
-    Serial.println(tiempo);
-    for (int k = 0; k < 3; k++) animacion_escalonada();
-  } else {
-    animacion_error();
-  }
 }
 
 void leer_puerto_serial() {
@@ -261,11 +303,6 @@ void leer_puerto_serial() {
   if (comando == 's') {
     encender_led_y_buzzer(AMARILLO, 180);
     jugar_simon_dice();
-    delay(100);
-  }
-  if (comando == 'p') {
-    encender_led_y_buzzer(AZUL, 180);
-    reaccion();
     delay(100);
   }
 }
@@ -304,7 +341,6 @@ void loop() {
     Serial.write('Z');
     botones[AZUL].parpadear(180);
     digitalWrite(buzzer, LOW);
-    Serial.write('L');
     delay(20);
   }
   if (botones[ROJO].seAcabaDePresionar()) {

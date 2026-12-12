@@ -23,10 +23,12 @@ int nivel_juego = 0;
 int tiempo_fin_juego = 0;
 String linea_serial = "";
 
-//VARIABLES PARA MOSTRAR JUEGO REACCION
-boolean mostrando_reaccion = false;
-float tiempo_reaccion_seg = 0;
-int tiempo_fin_reaccion = 0;
+//PROMEDIO DE REACCION DE TODA LA PARTIDA ACTUAL (-1 = TODAVIA NO LLEGO)
+float promedio_partida_seg = -1;
+
+//PROMEDIO DE REACCION DE CADA SECUENCIA COMPLETADA EN LA PARTIDA ACTUAL
+ArrayList<Float> promedios_secuencias = new ArrayList<Float>();
+boolean recibiendo_promedio_secuencia = false;
 
 //VARIABLES PARA MOSTRAR TUTORIAL
 boolean mostrando_tutorial = false;
@@ -35,6 +37,7 @@ int tiempo_cambio_tutorial = 0;
 int duracion_pagina_tutorial = 9000;
 
 //VARIABLES PARA MOSTRAR PANTALLA DONDE PEDIMOS NOMBRE DEL JUGADOR
+//juego_pendiente: 1 = jugar memoria, 2 = ver estadisticas
 boolean pidiendo_nombre = false;
 int juego_pendiente = 0;
 String nombre_ingresado = "";
@@ -47,19 +50,25 @@ boolean ignorar_release = false;
 int MAX_TOP = 10;
 int tiempo_abrir_top = 0;
 
-//VARIABLES PARA GRAFICA DE ULTIMAS 10 PARTIDAS DE REACCION
+//ESTADISTICAS DE LA ULTIMA PARTIDA DE UN JUGADOR (PAGINA 1)
+boolean mostrando_stats_partida = false;
+String stats_nombre = "";
+boolean stats_existe = false;
+ArrayList<Float> stats_valores = new ArrayList<Float>();
+
+//GRAFICA DE LAS ULTIMAS 10 PARTIDAS (PAGINA 2)
 boolean mostrando_grafica_reaccion = false;
-int tiempo_fin_grafica_reaccion = 0;
-int duracion_grafica_reaccion = 7000;
-boolean abrir_grafica_al_cerrar_cartel = false;
 String ultimo_jugador_reaccion = "";
 float ultimo_valor_reaccion = 0;
+
+//EVITA QUE LA MISMA TECLA QUE ABRIO UNA PAGINA LA CIERRE SOLA
+int tiempo_abrir_pagina = 0;
 
 //ARREGLOS DINAMICOS PARA LOS TOP
 ArrayList<Jugada> top_memoria = new ArrayList<Jugada>();
 ArrayList<Jugada> top_reaccion = new ArrayList<Jugada>();
 
-// ESTRUCTURA DONDE SE GUARDA EL NOMBRE CON EL NIVEL ALCANZADO O TIEMPO DE REACCION EN LOS TOP
+// ESTRUCTURA DONDE SE GUARDA EL NOMBRE CON EL NIVEL ALCANZADO O EL PROMEDIO DE REACCION EN LOS TOP
 class Jugada {
   String nombre;
   float valor;
@@ -86,7 +95,7 @@ void draw() {
 
   background(0, 0, 0);
   leer_puerto_serial();
-  
+
   //MOSTRAMOS PANTALLA DONDE SE PIDE NOMBRE EN CASO DE QUE SEA NECESARIO
   if (pidiendo_nombre) {
     pantalla_nombre();
@@ -105,7 +114,13 @@ void draw() {
     return;
   }
 
-  //MOSTRAMOS GRAFICA DE EVOLUCION DE LOS ULTIMOS 10 JUEGOS DE REACCION CUANDO SE PIDA
+  //ESTADISTICAS DE LA ULTIMA PARTIDA DEL JUGADOR (PAGINA 1)
+  if (mostrando_stats_partida && !juego_activo) {
+    pantalla_stats_partida();
+    return;
+  }
+
+  //GRAFICA DE LAS ULTIMAS 10 PARTIDAS (PAGINA 2)
   if (mostrando_grafica_reaccion && !juego_activo) {
     grafica_reaccion();
     return;
@@ -130,17 +145,12 @@ void draw() {
     textFont(fuentePersonalizada);
     textAlign(CENTER, CENTER);
     text("MEMORIA", primer_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
-    text("REACCIÓN", segunda_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
+    text("ESTADÍSTICAS\nDE TU PARTIDA", segunda_posicionx + (ancho_boton / 2), primer_posiciony + (alto_boton / 2));
     text("TOPS", primer_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
     text("COMO JUGAR", segunda_posicionx + (ancho_boton / 2), segunda_posiciony + (alto_boton / 2));
   } else {
     //SI SE ESTA JUGANDO SE MUESTRA ESE JUEGO
     dibujar_estado_juego();
-  }
-
-  //SE MUESTRA EL TIEMPO DE REACCION LUEGO DE JUGAR
-  if (mostrando_reaccion && !juego_activo) {
-    dibujar_cartel_reaccion();
   }
 
   //SE PERMITE SELECCIONAR OPCION CON EL MOUSE
@@ -202,10 +212,11 @@ void dibujar_botones(int boton_a_dibujar) {
 
 //PANTALLA DE JUEGO DONDE SE UTILIZAN LOS SIGUIENTES PRINCIPIOS
 // estado_juego=1 se muestra la secuencia de memoria; estado_juego=2; esperando que el jugador la repita
-// estado_juego=3 el jugador perdio y se le dice hasta que nivel alcanzo
+// estado_juego=3 el jugador perdio: se le dice hasta que nivel alcanzo y su promedio de reaccion
 void dibujar_estado_juego() {
   String linea1 = "";
   String linea2 = "";
+  String linea3 = "";
 
   if (estado_juego == 1) {
     linea1 = "MIRA LA SECUENCIA";
@@ -216,11 +227,15 @@ void dibujar_estado_juego() {
   } else if (estado_juego == 3) {
     linea1 = "PERDISTE";
     linea2 = "NIVEL ALCANZADO: " + (nivel_juego - 1);
+    if (promedio_partida_seg >= 0) {
+      linea3 = "REACCION PROMEDIO: " + nf(promedio_partida_seg, 1, 3) + " s";
+    }
   }
-  
+
   //SE CALCULA TAMAÑO DEL RECUADRO PARA FACILITAR LA LECTURA DE LO QUE SE MUESTRA
-  float panel_ancho = ancho_pantalla * 0.5;
-  float panel_alto = alto_pantalla * 0.22;
+  boolean tres_lineas = linea3.length() > 0;
+  float panel_ancho = ancho_pantalla * (tres_lineas ? 0.75 : 0.5);
+  float panel_alto = alto_pantalla * (tres_lineas ? 0.32 : 0.22);
   float panel_x = (ancho_pantalla - panel_ancho) / 2;
   float panel_y = (alto_pantalla - panel_alto) / 2;
   fill(0, 0, 0, 220);
@@ -231,25 +246,14 @@ void dibujar_estado_juego() {
   fill(255, 255, 255);
   textFont(fuentePersonalizada);
   textAlign(CENTER, CENTER);
-  text(linea1, ancho_pantalla / 2, alto_pantalla / 2 - tamano_fuente * 0.7);
-  text(linea2, ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
-}
-
-//FUNCION DONDE SE MUESTRAN LOS RESULTADOS DE LA REACCION DEL JUGADOR
-void dibujar_cartel_reaccion() {
-  float panel_ancho = ancho_pantalla * 0.70;
-  float panel_alto = alto_pantalla * 0.22;
-  float panel_x = (ancho_pantalla - panel_ancho) / 2;
-  float panel_y = (alto_pantalla - panel_alto) / 2;
-  fill(0, 0, 0, 220);
-  stroke(255, 255, 255);
-  rect(panel_x, panel_y, panel_ancho, panel_alto, 10);
-
-  fill(255, 255, 255);
-  textFont(fuentePersonalizada);
-  textAlign(CENTER, CENTER);
-  text("TU TIEMPO DE REACCION", ancho_pantalla / 2, alto_pantalla / 2 - tamano_fuente * 0.7);
-  text(nf(tiempo_reaccion_seg, 1, 3) + " SEGUNDOS", ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
+  if (tres_lineas) {
+    text(linea1, ancho_pantalla / 2, alto_pantalla / 2 - tamano_fuente * 1.4);
+    text(linea2, ancho_pantalla / 2, alto_pantalla / 2);
+    text(linea3, ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 1.4);
+  } else {
+    text(linea1, ancho_pantalla / 2, alto_pantalla / 2 - tamano_fuente * 0.7);
+    text(linea2, ancho_pantalla / 2, alto_pantalla / 2 + tamano_fuente * 0.7);
+  }
 }
 
 //TUTORIAL
@@ -266,11 +270,11 @@ void como_jugar() {
       break;
     case 2:
       text("REACCIÓN", ancho_pantalla / 2, alto_pantalla / 8);
-      text("Este modo es para medir en\nsegundos cuanto tardas en\nreaccionar a un led que se enciende.\nUno al azar se encendera\ny deberas presionar lo mas rapido\nque puedas su boton\ncorrespondiente", ancho_pantalla / 2, alto_pantalla / 2);
+      text("Medimos cuanto tardas en pulsar\ncada boton. Al perder se calcula\nel promedio de tus reacciones.\nEn ESTADISTICAS ves tu ultima\npartida secuencia por secuencia", ancho_pantalla / 2, alto_pantalla / 2);
       break;
     case 3:
       text("TOP", ancho_pantalla / 2, alto_pantalla / 8);
-      text("Aca podras ver los mejores\npuntajes obtenidos en cualquiera\nde los 2 modos.\nHace tu mejor intento para\ningresar a los top!!!", ancho_pantalla / 2, alto_pantalla / 2);
+      text("Aca podras ver los mejores\npuntajes: el nivel alcanzado en\nmemoria y el mejor promedio\nde reaccion.\nHace tu mejor intento para\ningresar a los top!!!", ancho_pantalla / 2, alto_pantalla / 2);
       break;
     case 4:
       text("CREDITOS", ancho_pantalla / 2, alto_pantalla / 8);
@@ -320,15 +324,12 @@ void opcion_amarillo(int boton_a_dibujar) {
   delay(100);
 }
 
-//FUNCION QUE DETECTA CUANDO SE PULSA EL BOTON AZUL EN EL MENU PRINCIPAL
+//FUNCION QUE DETECTA CUANDO SE PULSA EL BOTON AZUL EN EL MENU PRINCIPAL (ESTADISTICAS DE TU PARTIDA)
 void opcion_azul(int boton_a_dibujar) {
-  boolean click_en_reaccion = mousePressed
-    && mouseX > segunda_posicionx && mouseX < segunda_posicionx + ancho_boton
-    && mouseY > primer_posiciony && mouseY < primer_posiciony + alto_boton;
-  if (click_en_reaccion) {
-    println("INICIANDO REACCION CON EL MOUSE");
-    pedir_nombre(2);
-  }
+  println("CLICK EN AZUL");
+  dibujar_botones(boton_a_dibujar);
+  puertoSerial.write('z');
+  pedir_nombre(2);
   delay(100);
 }
 
@@ -359,31 +360,32 @@ int duracion_encendido() {
   return 250;
 }
 
-//SE GUARDA EL TIEMPO DE REACCION DEL JUGADOR
-void procesar_linea_reaccion() {
+//SE RECIBE EL PROMEDIO DE REACCION DE TODA LA PARTIDA (LLEGA ANTES DEL FIN DE JUEGO 'X')
+void procesar_linea_promedio() {
   String limpia = linea_serial.trim();
   float valor = float(limpia);
   if (Float.isNaN(valor)) {
     return;
   }
   if (limpia.indexOf('.') == -1) {
-    valor = valor / 1000.0;
+    valor = valor / 1000.0;   // el Arduino lo manda en milisegundos
   }
+  promedio_partida_seg = valor;
+  println("PROMEDIO DE REACCION DE LA PARTIDA: " + valor + " s");
+}
 
-  tiempo_reaccion_seg = valor;
-  mostrando_reaccion = true;
-  tiempo_fin_reaccion = millis() + 4000;
-  abrir_grafica_al_cerrar_cartel = true;
-  println("TIEMPO DE REACCION: " + valor + " s");
-
-  if (modo_actual == 2 && nombre_jugador.length() > 0) {
-    guardar_jugada("top_reaccion.txt", nombre_jugador, valor, true);
-    guardar_ultima_partida_reaccion("ultimas_10_partidas.txt", nombre_jugador, valor, 10);
-    ultimo_jugador_reaccion = nombre_jugador;
-    ultimo_valor_reaccion = valor;
-    nombre_jugador = "";
-    modo_actual = 0;
+//SE RECIBE EL PROMEDIO DE REACCION DE UNA SECUENCIA COMPLETADA (LLEGA DESPUES DE LA 'N')
+void procesar_linea_secuencia() {
+  String limpia = linea_serial.trim();
+  float valor = float(limpia);
+  if (Float.isNaN(valor)) {
+    return;
   }
+  if (limpia.indexOf('.') == -1) {
+    valor = valor / 1000.0;   // el Arduino lo manda en milisegundos
+  }
+  promedios_secuencias.add(valor);
+  println("SECUENCIA " + promedios_secuencias.size() + ": " + valor + " s");
 }
 
 //FUNCION QUE PERMITE LA LECTURA DEL PUERTO SERIAL PARA PODER USAR EL PROGRAMA FISICAMENTE
@@ -402,6 +404,10 @@ void leer_puerto_serial() {
       boton_serial = 2;
       tiempo_encendido_serial = millis() + duracion_encendido();
       println("AZUL");
+      //SI NO HAY OTRA PAGINA ABIERTA SE PIDE EL NOMBRE PARA MOSTRAR LAS ESTADISTICAS
+      if (!juego_activo && !pidiendo_nombre && !mostrando_top && !mostrando_stats_partida && !mostrando_grafica_reaccion) {
+        pedir_nombre(2);
+      }
     }
     if (comando == 'R') {
       boton_serial = 3;
@@ -442,15 +448,16 @@ void leer_puerto_serial() {
     if (comando == 'K' && !juego_activo && !pidiendo_nombre) {
       pedir_nombre(1);
     }
-    if (comando == 'L' && !juego_activo && !pidiendo_nombre) {
-      pedir_nombre(2);
-    }
 
     if (comando == 'J') {
       juego_activo = true;
       estado_juego = 1;
       nivel_juego = 0;
       boton_serial = 0;
+      promedio_partida_seg = -1;
+      promedios_secuencias.clear();
+      recibiendo_promedio_secuencia = false;
+      linea_serial = "";
       println("INICIO DEL SIMON DICE");
     }
     if (comando == 'M' && juego_activo) {
@@ -460,15 +467,28 @@ void leer_puerto_serial() {
     if (comando == 'T' && juego_activo) {
       estado_juego = 2;
     }
+    if (comando == 'N' && juego_activo) {
+      recibiendo_promedio_secuencia = true;
+      linea_serial = "";
+    }
     if (comando == 'X' && juego_activo) {
       estado_juego = 3;
-      tiempo_fin_juego = millis() + 3000;
+      tiempo_fin_juego = millis() + 4000;
       println("GAME OVER");
       if (modo_actual == 1 && nombre_jugador.length() > 0) {
         int puntaje = nivel_juego - 1;
         if (puntaje > 0) {
           guardar_jugada("top_memoria.txt", nombre_jugador, puntaje, false);
         }
+        //EL TOP DE REACCION GUARDA EL PROMEDIO DE TODAS LAS REACCIONES DE LA PARTIDA
+        if (promedio_partida_seg >= 0) {
+          guardar_jugada("top_reaccion.txt", nombre_jugador, promedio_partida_seg, true);
+          guardar_ultima_partida_reaccion("ultimas_10_partidas.txt", nombre_jugador, promedio_partida_seg, 10);
+          ultimo_jugador_reaccion = nombre_jugador;
+          ultimo_valor_reaccion = promedio_partida_seg;
+        }
+        //SE GUARDA LA ULTIMA PARTIDA DEL JUGADOR CON EL PROMEDIO DE CADA SECUENCIA
+        guardar_ultima_partida_jugador("ultima_partida_jugadores.txt", nombre_jugador, promedios_secuencias);
         nombre_jugador = "";
         modo_actual = 0;
       }
@@ -478,7 +498,12 @@ void leer_puerto_serial() {
       linea_serial += comando;
     }
     if (comando == '\n' && linea_serial.length() > 0) {
-      procesar_linea_reaccion();
+      if (recibiendo_promedio_secuencia) {
+        procesar_linea_secuencia();
+        recibiendo_promedio_secuencia = false;
+      } else {
+        procesar_linea_promedio();
+      }
       linea_serial = "";
     }
   }
@@ -490,41 +515,33 @@ void leer_puerto_serial() {
     juego_activo = false;
     estado_juego = 0;
   }
-  if (mostrando_reaccion && millis() > tiempo_fin_reaccion) {
-    mostrando_reaccion = false;
-    if (abrir_grafica_al_cerrar_cartel) {
-      abrir_grafica_al_cerrar_cartel = false;
-      mostrando_grafica_reaccion = true;
-      tiempo_fin_grafica_reaccion = millis() + duracion_grafica_reaccion;
-    }
-  }
-  if (mostrando_grafica_reaccion && millis() > tiempo_fin_grafica_reaccion) {
-    mostrando_grafica_reaccion = false;
-  }
 }
 
 int tiempo_abrir_top_guardado() {
   return tiempo_abrir_top;
 }
 
-// JUGADOR ESCRIBE SU NOMBRE
+// JUGADOR ESCRIBE SU NOMBRE (1 = PARA JUGAR MEMORIA, 2 = PARA VER SUS ESTADISTICAS)
 void pedir_nombre(int juego) {
   pidiendo_nombre = true;
   mostrando_top = false;
   mostrando_tutorial = false;
+  mostrando_stats_partida = false;
   mostrando_grafica_reaccion = false;
   juego_pendiente = juego;
   nombre_ingresado = "";
 }
 
 void confirmar_nombre() {
-  nombre_jugador = nombre_ingresado.trim();
-  modo_actual = juego_pendiente;
   pidiendo_nombre = false;
   if (juego_pendiente == 1) {
+    nombre_jugador = nombre_ingresado.trim();
+    modo_actual = 1;
     puertoSerial.write('s');
   } else if (juego_pendiente == 2) {
-    puertoSerial.write('p');
+    buscar_estadisticas_jugador(nombre_ingresado.trim());
+    mostrando_stats_partida = true;
+    tiempo_abrir_pagina = millis();
   }
 }
 
@@ -538,7 +555,7 @@ void pantalla_nombre() {
   if (juego_pendiente == 1) {
     text("MODO MEMORIA", ancho_pantalla / 2, alto_pantalla * 0.3);
   } else {
-    text("MODO REACCIÓN", ancho_pantalla / 2, alto_pantalla * 0.3);
+    text("ESTADÍSTICAS DE TU PARTIDA", ancho_pantalla / 2, alto_pantalla * 0.3);
   }
 
   float caja_ancho = ancho_pantalla * 0.5;
@@ -553,10 +570,14 @@ void pantalla_nombre() {
   fill(255, 255, 255);
   text(nombre_ingresado + cursor, ancho_pantalla / 2, caja_y + caja_alto / 2);
 
-  text("ENTER: JUGAR     ESC: VOLVER", ancho_pantalla / 2, alto_pantalla * 0.8);
+  if (juego_pendiente == 1) {
+    text("ENTER: JUGAR     ESC: VOLVER", ancho_pantalla / 2, alto_pantalla * 0.8);
+  } else {
+    text("ENTER: VER     ESC: VOLVER", ancho_pantalla / 2, alto_pantalla * 0.8);
+  }
 }
 
-//FUNCION QUE VERIFICA COMO INTERACTUA EL USURARIO CON EL MOUSE CUANDO SE LO PIDE
+//FUNCION QUE VERIFICA COMO INTERACTUA EL USURARIO CON EL TECLADO CUANDO SE LO PIDE
 void keyPressed() {
   if (pidiendo_nombre) {
     if (key == ESC) {
@@ -580,19 +601,31 @@ void keyPressed() {
       key = 0;
     }
     mostrando_top = false;
-  } else if (mostrando_grafica_reaccion) {
+  } else if (mostrando_stats_partida) {
+    //CUALQUIER TECLA CIERRA LA PAGINA 1
     if (key == ESC) {
       key = 0;
     }
-    mostrando_grafica_reaccion = false;
+    if (millis() - tiempo_abrir_pagina > 300) {
+      mostrando_stats_partida = false;
+      //SI EL JUGADOR EXISTE SE PASA A LA PAGINA DE LAS ULTIMAS 10 PARTIDAS
+      if (stats_existe) {
+        mostrando_grafica_reaccion = true;
+        tiempo_abrir_pagina = millis();
+      }
+    }
+  } else if (mostrando_grafica_reaccion) {
+    //CUALQUIER TECLA CIERRA LA PAGINA 2
+    if (key == ESC) {
+      key = 0;
+    }
+    if (millis() - tiempo_abrir_pagina > 300) {
+      mostrando_grafica_reaccion = false;
+    }
   }
 }
 
 void mouseReleased() {
-  if (mostrando_grafica_reaccion) {
-    mostrando_grafica_reaccion = false;
-    return;
-  }
   if (mostrando_top) {
     if (ignorar_release) {
       ignorar_release = false;
@@ -678,7 +711,7 @@ void abrir_top() {
 }
 
 //PANTALLA QUE MUESTRA AMBOS TOP
-//MEMORIA A LA IZQUIERDA, REACCION A LA DERECHA
+//MEMORIA A LA IZQUIERDA, REACCION (PROMEDIO) A LA DERECHA
 void pantalla_top() {
   background(0, 0, 0);
   fill(255, 255, 255);
@@ -691,7 +724,7 @@ void pantalla_top() {
   float col1 = ancho_pantalla * 0.25;
   float col2 = ancho_pantalla * 0.75;
   text("MEMORIA", col1, alto_pantalla * 0.16);
-  text("REACCIÓN", col2, alto_pantalla * 0.16);
+  text("REACCIÓN PROM.", col2, alto_pantalla * 0.16);
   line(ancho_pantalla / 2, alto_pantalla * 0.12, ancho_pantalla / 2, alto_pantalla * 0.9);
 
   dibujar_columna_top(top_memoria, col1, false);
@@ -730,7 +763,174 @@ void dibujar_columna_top(ArrayList<Jugada> lista, float centro_x, boolean es_rea
   }
 }
 
-//CALCULO NUMERICO: GRAFICA ULTIMAS 10 PARTIDAS DE REACCION
+//  ESTADISTICAS DE LA ULTIMA PARTIDA DE CADA JUGADOR
+//  FORMATO DEL ARCHIVO, UNA LINEA POR JUGADOR:  NOMBRE;prom_secuencia1;prom_secuencia2;...
+void guardar_ultima_partida_jugador(String archivo, String nombre, ArrayList<Float> valores) {
+  ArrayList<String> lineas = new ArrayList<String>();
+  String ruta = dataPath(archivo);
+
+  //SE CONSERVAN LAS LINEAS DE LOS OTROS JUGADORES
+  if (new File(ruta).exists()) {
+    String[] existentes = loadStrings(ruta);
+    if (existentes != null) {
+      for (int i = 0; i < existentes.length; i++) {
+        String[] partes = split(existentes[i], ';');
+        if (partes.length > 0 && partes[0].trim().length() > 0 && !partes[0].trim().equalsIgnoreCase(nombre)) {
+          lineas.add(existentes[i]);
+        }
+      }
+    }
+  }
+
+  //SE REEMPLAZA LA LINEA DE ESTE JUGADOR POR SU ULTIMA PARTIDA
+  String nueva = nombre;
+  for (int i = 0; i < valores.size(); i++) {
+    nueva += ";" + str(valores.get(i));
+  }
+  lineas.add(nueva);
+
+  String[] salida = new String[lineas.size()];
+  for (int i = 0; i < lineas.size(); i++) {
+    salida[i] = lineas.get(i);
+  }
+  saveStrings(dataPath(archivo), salida);
+  println("ULTIMA PARTIDA DE " + nombre + " GUARDADA (" + valores.size() + " secuencias)");
+}
+
+//BUSCA EL NOMBRE EN EL ARCHIVO Y CARGA EL PROMEDIO DE CADA SECUENCIA DE SU ULTIMA PARTIDA
+void buscar_estadisticas_jugador(String nombre) {
+  stats_nombre = nombre;
+  stats_existe = false;
+  stats_valores.clear();
+
+  String ruta = dataPath("ultima_partida_jugadores.txt");
+  if (!new File(ruta).exists()) {
+    return;
+  }
+  String[] lineas = loadStrings(ruta);
+  if (lineas == null) {
+    return;
+  }
+
+  for (int i = 0; i < lineas.length; i++) {
+    String[] partes = split(lineas[i], ';');
+    if (partes.length > 0 && partes[0].trim().equalsIgnoreCase(nombre)) {
+      stats_existe = true;
+      for (int k = 1; k < partes.length; k++) {
+        float v = float(partes[k].trim().replace(',', '.'));
+        if (!Float.isNaN(v)) {
+          stats_valores.add(v);
+        }
+      }
+      return;
+    }
+  }
+}
+
+//PAGINA 1: GRAFICA DE BARRAS CON EL PROMEDIO DE REACCION DE CADA SECUENCIA DE LA ULTIMA PARTIDA
+void pantalla_stats_partida() {
+  background(0, 0, 0);
+  fill(255, 255, 255);
+  stroke(255, 255, 255);
+  strokeWeight(1);
+  textFont(fuentePersonalizada);
+  textAlign(CENTER, CENTER);
+
+  //EL JUGADOR NO EXISTE EN EL ARCHIVO
+  if (!stats_existe) {
+    text(stats_nombre, ancho_pantalla / 2, alto_pantalla * 0.35);
+    text("NO HA JUGADO", ancho_pantalla / 2, alto_pantalla * 0.5);
+    text("CUALQUIER TECLA PARA VOLVER", ancho_pantalla / 2, alto_pantalla * 0.9);
+    return;
+  }
+
+  int n = stats_valores.size();
+  text("ESTADISTICAS DE " + stats_nombre, ancho_pantalla / 2, alto_pantalla * 0.07);
+
+  //EL JUGADOR PERDIO EN LA PRIMERA SECUENCIA
+  if (n == 0) {
+    text("NO COMPLETASTE NINGUNA SECUENCIA", ancho_pantalla / 2, alto_pantalla * 0.5);
+    text("CUALQUIER TECLA PARA CONTINUAR", ancho_pantalla / 2, alto_pantalla * 0.9);
+    return;
+  }
+
+  textSize(max(14, tamano_fuente * 0.55));
+  text("REACCION PROMEDIO POR SECUENCIA (ULTIMA PARTIDA)", ancho_pantalla / 2, alto_pantalla * 0.14);
+
+  float suma = 0;
+  float maxVal = 0;
+  for (int i = 0; i < n; i++) {
+    float v = stats_valores.get(i);
+    suma += v;
+    if (v > maxVal) maxVal = v;
+  }
+  float promedio = suma / n;
+  float yMaxVal = maxVal * 1.15;
+  if (yMaxVal <= 0) yMaxVal = 1;
+
+  float xIzq = ancho_pantalla * 0.14;
+  float xDer = ancho_pantalla * 0.92;
+  float yArriba = alto_pantalla * 0.22;
+  float yAbajo = alto_pantalla * 0.72;
+
+  //EJES
+  stroke(180);
+  strokeWeight(2);
+  line(xIzq, yArriba, xIzq, yAbajo);
+  line(xIzq, yAbajo, xDer, yAbajo);
+
+  textSize(max(12, tamano_fuente * 0.45));
+  fill(200);
+  textAlign(RIGHT, CENTER);
+  text(nf(yMaxVal, 1, 2) + "s", xIzq - 8, yArriba);
+  text("0s", xIzq - 8, yAbajo);
+
+  //UNA BARRA POR SECUENCIA
+  float ancho_slot = (xDer - xIzq) / n;
+  float ancho_barra = ancho_slot * 0.6;
+  int paso_etiqueta = (n + 11) / 12;   // si hay muchas secuencias no se rotulan todas
+
+  for (int i = 0; i < n; i++) {
+    float v = stats_valores.get(i);
+    float altura = map(v, 0, yMaxVal, 0, yAbajo - yArriba);
+    float cx = xIzq + ancho_slot * (i + 0.5);
+
+    noStroke();
+    fill(255, 220, 0);
+    rect(cx - ancho_barra / 2, yAbajo - altura, ancho_barra, altura);
+
+    if (n <= 12) {
+      fill(255);
+      textAlign(CENTER, BOTTOM);
+      text(nf(v, 1, 2), cx, yAbajo - altura - 4);
+    }
+    if (i % paso_etiqueta == 0) {
+      fill(200);
+      textAlign(CENTER, TOP);
+      text("#" + (i + 1), cx, yAbajo + 6);
+    }
+  }
+
+  //LINEA DEL PROMEDIO DE TODA LA PARTIDA
+  float yProm = map(promedio, 0, yMaxVal, yAbajo, yArriba);
+  stroke(0, 220, 255);
+  strokeWeight(2);
+  line(xIzq, yProm, xDer, yProm);
+  fill(0, 220, 255);
+  textAlign(RIGHT, BOTTOM);
+  text("PROM: " + nf(promedio, 1, 3) + "s", xDer, yProm - 4);
+
+  strokeWeight(1);
+  fill(255);
+  textAlign(CENTER, CENTER);
+  textSize(max(14, tamano_fuente * 0.55));
+  text("SECUENCIAS COMPLETADAS: " + n + "  |  PROMEDIO: " + nf(promedio, 1, 3) + "s", ancho_pantalla / 2, alto_pantalla * 0.84);
+
+  fill(180);
+  text("CUALQUIER TECLA PARA CONTINUAR", ancho_pantalla / 2, alto_pantalla * 0.94);
+}
+
+//CALCULO NUMERICO: ULTIMAS 10 PARTIDAS (PROMEDIO DE REACCION DE CADA UNA)
 void guardar_ultima_partida_reaccion(String archivo, String nombre, float valor, int maxPartidas) {
   ArrayList<Jugada> lista = cargar_top(archivo);
   lista.add(new Jugada(nombre, valor));
@@ -748,21 +948,23 @@ void guardar_ultima_partida_reaccion(String archivo, String nombre, float valor,
   println("ULTIMAS 10 ACTUALIZADO (" + lista.size() + " partidas)");
 }
 
+//PAGINA 2: PUNTOS (UNO POR PARTIDA, SIN UNIRLOS PORQUE NO ES CONTINUO) CON EL PROMEDIO DE LAS ULTIMAS 10
 void grafica_reaccion() {
   background(0, 0, 0);
   fill(255, 255, 255);
   stroke(255, 255, 255);
+  strokeWeight(1);
   textFont(fuentePersonalizada);
   textAlign(CENTER, CENTER);
 
-  text("EVOLUCION REACCION (ULTIMAS 10)", ancho_pantalla / 2, alto_pantalla * 0.07);
+  text("ULTIMAS 10 PARTIDAS (REACCION PROMEDIO)", ancho_pantalla / 2, alto_pantalla * 0.07);
 
   ArrayList<Jugada> partidas = cargar_top("ultimas_10_partidas.txt");
   int n = partidas.size();
 
   if (n == 0) {
     text("SIN PARTIDAS REGISTRADAS", ancho_pantalla / 2, alto_pantalla / 2);
-    text("CLICK O TECLA PARA VOLVER", ancho_pantalla / 2, alto_pantalla * 0.93);
+    text("CUALQUIER TECLA PARA VOLVER", ancho_pantalla / 2, alto_pantalla * 0.93);
     return;
   }
 
@@ -810,41 +1012,42 @@ void grafica_reaccion() {
   textAlign(LEFT, BOTTOM);
   text("PROM: " + nf(promedio, 1, 3) + "s", xIzq + 8, yProm - 4);
 
-  float[] px = new float[n];
-  float[] py = new float[n];
+  //UN PUNTO POR PARTIDA, CON UNA FINA LINEA VERTICAL HASTA EL EJE (NO SE UNEN ENTRE SI)
   for (int i = 0; i < n; i++) {
+    float x;
     if (n == 1) {
-      px[i] = (xIzq + xDer) / 2.0;
+      x = (xIzq + xDer) / 2.0;
     } else {
-      px[i] = map(i, 0, n - 1, xIzq + 20, xDer - 20);
+      x = map(i, 0, n - 1, xIzq + 20, xDer - 20);
     }
-    py[i] = map(partidas.get(i).valor, yMinVal, yMaxVal, yAbajo, yArriba);
-  }
-
-  stroke(255, 220, 0);
-  strokeWeight(3);
-  for (int i = 0; i < n - 1; i++) {
-    line(px[i], py[i], px[i + 1], py[i + 1]);
-  }
-
-  for (int i = 0; i < n; i++) {
+    float y = map(partidas.get(i).valor, yMinVal, yMaxVal, yAbajo, yArriba);
     boolean esUltimo = (i == n - 1);
+
+    stroke(90);
+    strokeWeight(1);
+    line(x, y, x, yAbajo);
+
     if (esUltimo) {
       fill(255, 60, 60);
       stroke(255);
       strokeWeight(2);
-      ellipse(px[i], py[i], 14, 14);
+      ellipse(x, y, 14, 14);
     } else {
       fill(255, 220, 0);
       noStroke();
-      ellipse(px[i], py[i], 8, 8);
+      ellipse(x, y, 10, 10);
     }
+
+    fill(esUltimo ? color(255, 100, 100) : color(255));
+    textAlign(CENTER, BOTTOM);
+    text(nf(partidas.get(i).valor, 1, 2), x, y - 10);
 
     fill(esUltimo ? color(255, 100, 100) : color(200));
     textAlign(CENTER, TOP);
-    text("#" + (i + 1), px[i], yAbajo + 6);
+    text("#" + (i + 1), x, yAbajo + 6);
   }
 
+  strokeWeight(1);
   Jugada actual = partidas.get(n - 1);
   String comparacion = (actual.valor <= promedio)
     ? "MEJOR QUE EL PROMEDIO (MAS RAPIDO)"
@@ -853,9 +1056,9 @@ void grafica_reaccion() {
   fill(255);
   textAlign(CENTER, CENTER);
   textSize(max(14, tamano_fuente * 0.55));
-  text("JUGADOR: " + actual.nombre + "  |  TIEMPO: " + nf(actual.valor, 1, 3) + "s  |  " + comparacion,
+  text("ULTIMA: " + actual.nombre + "  |  PROM: " + nf(actual.valor, 1, 3) + "s  |  " + comparacion,
        ancho_pantalla / 2, alto_pantalla * 0.84);
 
   fill(180);
-  text("CLICK O TECLA PARA VOLVER", ancho_pantalla / 2, alto_pantalla * 0.94);
+  text("CUALQUIER TECLA PARA VOLVER", ancho_pantalla / 2, alto_pantalla * 0.94);
 }
